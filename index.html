@@ -101,7 +101,7 @@
     <button class="coffeeBtn" id="installBtn" hidden>📲 Nainstalovat aplikaci</button><br>
     <button class="coffeeBtn" data-coffee>☕ Kup mi kafe</button><br>
     <button class="coffeeBtn updateBtn">↻ Zkontrolovat aktualizaci</button><br>
-    <button class="coffeeBtn" id="downloadBtn">⬇️ Stáhnout aktuální verzi</button>
+    <button id="downloadBtn" title="Záloha: uloží hru jako jeden HTML soubor" style="border:0;background:none;margin-top:16px;padding:6px 10px;font-size:13px;color:#8aa0b4;cursor:pointer;font-family:inherit;text-decoration:underline;text-underline-offset:3px">⬇️ Záloha hry (stáhnout jako soubor)</button>
     <p class="ver" id="verLine"></p>
   </div>
 </div>
@@ -896,7 +896,7 @@ function gameOver(cause,by){
   document.getElementById("over").classList.remove("hidden");
 }
 /* Instalace jako aplikace (PWA) + offline režim + aktualizace */
-const VERSION="1.6";
+const VERSION="1.7";
 document.getElementById("verLine").textContent="verze "+VERSION;
 let swReg=null, reloadingForUpdate=false;
 function showUpdateBar(){ document.getElementById("updateBar").hidden=false; }
