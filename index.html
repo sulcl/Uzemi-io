@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Území.io — základní verze</title>
+<meta name="theme-color" content="#2f7bff">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Území.io">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#dfe7ee;
@@ -82,6 +90,7 @@
       🎮 Šipky / WASD, nebo tahej prstem ve směru jízdy.
     </div>
     <button class="play" id="playBtn">▶&nbsp; Hrát</button><br>
+    <button class="coffeeBtn" id="installBtn" hidden>📲 Nainstalovat aplikaci</button><br>
     <button class="coffeeBtn" data-coffee>☕ Kup mi kafe</button>
   </div>
 </div>
@@ -768,6 +777,25 @@ function gameOver(cause,by){
     (reasons[cause]||"")+"  Zabití: "+me.kills+" · Rekord: "+fmtPct(best)+" %";
   document.getElementById("over").classList.remove("hidden");
 }
+/* Instalace jako aplikace (PWA) + offline režim */
+if("serviceWorker" in navigator && location.protocol.startsWith("http"))
+  navigator.serviceWorker.register("sw.js").catch(()=>{});
+let installPrompt=null;
+addEventListener("beforeinstallprompt",e=>{
+  e.preventDefault(); installPrompt=e;
+  document.getElementById("installBtn").hidden=false;
+});
+document.getElementById("installBtn").onclick=async()=>{
+  if(!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt=null;
+  document.getElementById("installBtn").hidden=true;
+};
+addEventListener("appinstalled",()=>{
+  document.getElementById("installBtn").hidden=true;
+  toast("📲 Aplikace nainstalována!");
+});
 document.getElementById("playBtn").onclick=startGame;
 document.getElementById("againBtn").onclick=startGame;
 
