@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Území.io — základní verze</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#dfe7ee;
+    font-family:"Optimistic AI VF",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    touch-action:none;user-select:none;-webkit-user-select:none}
+  #game{position:fixed;inset:0;display:block}
+  .hud{position:fixed;z-index:5;color:#17324a;pointer-events:none}
+  #scoreBox{top:calc(10px + env(safe-area-inset-top));left:12px;background:rgba(255,255,255,.82);
+    border-radius:16px;padding:8px 14px 9px;box-shadow:0 4px 18px rgba(23,50,74,.16);backdrop-filter:blur(6px)}
+  #pct{font-size:30px;font-weight:800;line-height:1;letter-spacing:-.5px}
+  #pct small{font-size:16px;font-weight:700}
+  #rankLine{font-size:13px;font-weight:600;color:#5b7488;margin-top:3px}
+  #board{top:calc(10px + env(safe-area-inset-top));right:12px;background:rgba(255,255,255,.82);
+    border-radius:16px;padding:9px 12px;box-shadow:0 4px 18px rgba(23,50,74,.16);backdrop-filter:blur(6px);
+    font-size:13px;font-weight:600;min-width:138px}
+  #board .row{display:flex;align-items:center;gap:7px;padding:2px 0}
+  #board .dot{width:11px;height:11px;border-radius:3.5px;flex:none}
+  #board .nm{flex:1;white-space:nowrap;overflow:hidden}
+  #board .pc{font-variant-numeric:tabular-nums;color:#5b7488}
+  #board .me{font-weight:800}
+  #statsBox{left:12px;bottom:calc(12px + env(safe-area-inset-bottom));background:rgba(255,255,255,.82);
+    border-radius:14px;padding:7px 12px;box-shadow:0 4px 18px rgba(23,50,74,.16);font-size:13px;font-weight:700}
+  #minimap{right:12px;bottom:calc(12px + env(safe-area-inset-bottom));width:96px;height:96px;
+    border-radius:14px;box-shadow:0 4px 18px rgba(23,50,74,.20);background:#eef3f7}
+  #toast{top:calc(16px + env(safe-area-inset-top));left:50%;transform:translateX(-50%) translateY(-8px);
+    background:rgba(23,50,74,.88);color:#fff;font-weight:700;font-size:15px;padding:9px 18px;border-radius:999px;
+    opacity:0;transition:opacity .25s,transform .25s;white-space:nowrap}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .btns{position:fixed;z-index:6;right:12px;top:calc(196px + env(safe-area-inset-top));display:flex;flex-direction:column;gap:8px}
+  .btns button{width:42px;height:42px;border:none;border-radius:13px;background:rgba(255,255,255,.88);
+    box-shadow:0 4px 14px rgba(23,50,74,.18);font-size:18px;cursor:pointer;color:#17324a}
+  .overlay{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;
+    background:rgba(223,231,238,.45);backdrop-filter:blur(3px);padding:18px}
+  .overlay.hidden{display:none}
+  .card{background:rgba(255,255,255,.94);border-radius:26px;padding:30px 34px;max-width:430px;width:100%;
+    text-align:center;box-shadow:0 18px 50px rgba(23,50,74,.28)}
+  .card h1{margin:0 0 4px;font-size:42px;font-weight:900;letter-spacing:-1px;color:#17324a}
+  .card h1 .io{color:#2f7bff}
+  .card p{margin:8px 0;color:#46617a;font-size:15px;line-height:1.5}
+  .card .rules{text-align:left;margin:16px auto 4px;max-width:330px;font-size:14.5px;color:#33526d;line-height:1.65}
+  .play{margin-top:20px;border:none;cursor:pointer;background:#2f7bff;color:#fff;font-size:20px;font-weight:800;
+    padding:15px 46px;border-radius:999px;box-shadow:0 10px 26px rgba(47,123,255,.45);transition:transform .12s}
+  .play:active{transform:scale(.96)}
+  .coffeeBtn{margin-top:14px;border:2px solid #f0d9ae;cursor:pointer;background:#fff8ec;color:#7a5518;
+    font-size:16px;font-weight:800;padding:11px 24px;border-radius:999px;font-family:inherit}
+  .coffeeBtn:active{transform:scale(.96)}
+  .big{font-size:52px;font-weight:900;color:#2f7bff;line-height:1.1}
+  @media (max-width:560px){
+    #pct{font-size:24px} #board{min-width:118px;font-size:12px;padding:7px 10px}
+    #minimap{width:76px;height:76px} .card h1{font-size:34px} .card{padding:24px 22px}
+    .btns{top:calc(176px + env(safe-area-inset-top))}
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div class="hud" id="scoreBox"><div id="pct">0,00<small> %</small></div><div id="rankLine">#1 z 8</div></div>
+<div class="hud" id="board"></div>
+<div class="hud" id="statsBox">☠ 0 &nbsp;·&nbsp; rekord 0,00 %</div>
+<canvas class="hud" id="minimap" width="192" height="192"></canvas>
+<div class="hud" id="toast"></div>
+<div class="btns">
+  <button id="pauseBtn" title="Pauza (P)">⏸</button>
+  <button id="muteBtn" title="Zvuk">🔊</button>
+</div>
+
+<div class="overlay" id="menu">
+  <div class="card">
+    <h1>Území<span class="io">.io</span></h1>
+    <p>Základní verze ve stylu Paper.io — pak ji spolu odlišíme.</p>
+    <div class="rules">
+      🟦 Vyjeď ze svého území a uzavři smyčku — vnitřek je tvůj.<br>
+      ✂️ Když ti někdo přeřízne stopu, končíš. Totéž platí pro něj.<br>
+      🧱 Pozor na okraj arény a na vlastní stopu.<br>
+      🎮 Šipky / WASD, nebo tahej prstem ve směru jízdy.
+    </div>
+    <button class="play" id="playBtn">▶&nbsp; Hrát</button><br>
+    <button class="coffeeBtn" data-coffee>☕ Kup mi kafe</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="over">
+  <div class="card">
+    <h1 id="overTitle">Konec!</h1>
+    <div class="big" id="overPct">0,00 %</div>
+    <p id="overInfo"></p>
+    <button class="play" id="againBtn">↻&nbsp; Hrát znovu</button><br>
+    <button class="coffeeBtn" data-coffee>☕ Kup mi kafe</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ============================================================
+   Území.io — základní verze ve stylu Paper.io, volný pohyb.
+   Engine: vanilla Canvas 2D. Pohyb a směr jsou spojité (žádná
+   vazba na mřížku); území se interně drží v jemném rastru
+   (buňka 3 jednotky) jen pro flood-fill dobývání a vykresluje
+   se vyhlazeně, takže mřížka není vidět.
+   Debug parametry: ?seed=42&auto=1&fast=30&freeze=1&view=whole
+   ============================================================ */
+const ARENA = 2400;              // aréna 2400×2400 jednotek
+const CELL = 3;                  // jemný rastr území (jen interně)
+const GRID = ARENA / CELL;       // 800×800
+const DT = 1/60;                 // pevný krok simulace
+const SPEED = 175;               // jednotek / s
+const TURN = 6.2;                // max. rychlost zatáčení, rad/s
+const HEAD_R = 15;               // poloměr kostky
+const TRAIL_W = 27;              // šířka stopy
+const TRAIL_STAMP_R = 14;        // poloměr razítka stopy do rastru
+
+const PALETTE = [
+  {name:"Ty",    main:"#2f7bff", dark:"#1b56c4", light:"#8fbcff"},
+  {name:"Bára",  main:"#ff5252", dark:"#c62828", light:"#ffa3a3"},
+  {name:"Kuba",  main:"#22b573", dark:"#12805a", light:"#7fe0b2"},
+  {name:"Ema",   main:"#ff9f1a", dark:"#d97c06", light:"#ffc978"},
+  {name:"Filip", main:"#9b5de5", dark:"#7438b8", light:"#c9a7f5"},
+  {name:"Nela",  main:"#f15bb5", dark:"#c2187f", light:"#f9a8d4"},
+  {name:"Adam",  main:"#00b8c4", dark:"#00838f", light:"#7fe3ea"},
+  {name:"Sofie", main:"#f4c20d", dark:"#c79a00", light:"#ffe27a"},
+];
+const SKILL = [1,.85,1.05,.75,1.1,.9,1,.8];
+const hexRgb = h => [parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)];
+for (const c of PALETTE){ c.mainRgb=hexRgb(c.main); c.darkRgb=hexRgb(c.dark); }
+
+const params = new URLSearchParams(location.search);
+const AUTO = params.get("auto")==="1";
+const FREEZE = params.get("freeze")==="1";
+const WHOLE = params.get("view")==="whole";
+
+/* ---------- RNG (deterministické podle seedu) ---------- */
+let rngState = 1;
+function seedRng(s){ rngState = (s>>>0) || 1; }
+function rnd(){ rngState|=0; rngState = rngState + 0x6D2B79F5 | 0;
+  let t = Math.imul(rngState ^ rngState>>>15, 1|rngState);
+  t = t + Math.imul(t ^ t>>>7, 61|t) ^ t;
+  return ((t ^ t>>>14)>>>0)/4294967296; }
+function rndRange(a,b){ return a + rnd()*(b-a); }
+function pick(arr){ return arr[Math.floor(rnd()*arr.length)]; }
+
+/* ---------- Stav ---------- */
+const owner = new Uint8Array(GRID*GRID);
+const trailG = new Uint8Array(GRID*GRID);
+const seenGrid = new Uint8Array(GRID*GRID);   // pracovní plocha flood-fillu
+let players = [], tick = 0, state = "menu";
+let human = false;
+let counts = new Array(PALETTE.length+1).fill(0);
+let best = parseFloat(localStorage.getItem("uzemi-best")||"0");
+const idx = (x,y)=> y*GRID+x;
+const cellAt = (wx,wy)=> idx(
+  Math.max(0,Math.min(GRID-1,(wx/CELL)|0)),
+  Math.max(0,Math.min(GRID-1,(wy/CELL)|0)));
+const ownerAt = (wx,wy)=> (wx<0||wy<0||wx>=ARENA||wy>=ARENA) ? -1 : owner[cellAt(wx,wy)];
+const pctOf = p => counts[p.id]/(GRID*GRID)*100;
+function fmtPct(v){ return v.toFixed(2).replace(".",","); }
+function angDiff(a,b){ let d=(a-b)%(Math.PI*2);
+  if(d>Math.PI)d-=Math.PI*2; if(d<-Math.PI)d+=Math.PI*2; return d; }
+function distSeg(px,py,ax,ay,bx,by){
+  const dx=bx-ax, dy=by-ay, len2=dx*dx+dy*dy||1;
+  let t=((px-ax)*dx+(py-ay)*dy)/len2; t=Math.max(0,Math.min(1,t));
+  const cx=ax+t*dx, cy=ay+t*dy;
+  return Math.hypot(px-cx,py-cy);
+}
+
+/* ---------- Vykreslovací rastr území (offscreen, vyhlazený) ---------- */
+const terrCanvas = document.createElement("canvas");
+terrCanvas.width = terrCanvas.height = GRID;
+const terrCtx = terrCanvas.getContext("2d");
+const terrImg = terrCtx.createImageData(GRID,GRID);
+function rebuildTerritory(x0=0,y0=0,x1=GRID-1,y1=GRID-1){
+  x0=Math.max(0,x0); y0=Math.max(0,y0);
+  x1=Math.min(GRID-1,x1); y1=Math.min(GRID-1,y1);
+  const d = terrImg.data;
+  for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++){
+    const o = owner[idx(x,y)], i = (y*GRID+x)*4;
+    if(!o){ d[i+3]=0; continue; }
+    const edge = (x===0||owner[idx(x-1,y)]!==o)||(x===GRID-1||owner[idx(x+1,y)]!==o)||
+                 (y===0||owner[idx(x,y-1)]!==o)||(y===GRID-1||owner[idx(x,y+1)]!==o);
+    const rgb = edge ? PALETTE[o-1].darkRgb : PALETTE[o-1].mainRgb;
+    d[i]=rgb[0]; d[i+1]=rgb[1]; d[i+2]=rgb[2]; d[i+3]=255;
+  }
+  terrCtx.putImageData(terrImg,0,0,x0,y0,x1-x0+1,y1-y0+1);
+}
+
+/* ---------- Hráči ---------- */
+function makePlayer(id){
+  return { id, ...PALETTE[id-1], skill:SKILL[id-1],
+    x:0,y:0, angle:0, target:0, alive:false, kills:0, respawnAt:0,
+    trailing:false, trailPts:[], trailLen:0, trailCells:[],
+    bbox:{x0:0,y0:0,x1:0,y1:0}, peakPct:0,
+    ai:{phase:"idle", wp:null, anchor:[0,0], phaseT:0, overrideT:0, overridePt:null} };
+}
+function expandBBox(p,gx,gy){
+  const b=p.bbox;
+  if(gx<b.x0)b.x0=gx; if(gy<b.y0)b.y0=gy;
+  if(gx>b.x1)b.x1=gx; if(gy>b.y1)b.y1=gy;
+}
+function stampOwner(p,wx,wy,r){
+  const gx0=Math.max(0,((wx-r)/CELL)|0), gx1=Math.min(GRID-1,((wx+r)/CELL)|0);
+  const gy0=Math.max(0,((wy-r)/CELL)|0), gy1=Math.min(GRID-1,((wy+r)/CELL)|0);
+  for(let gy=gy0;gy<=gy1;gy++) for(let gx=gx0;gx<=gx1;gx++){
+    const cx=(gx+.5)*CELL, cy=(gy+.5)*CELL;
+    const nx=(cx-wx)/r, ny=(cy-wy)/r;
+    if(nx*nx*nx*nx+ny*ny*ny*ny>1) continue;   // zaoblený čtverec
+    const i=idx(gx,gy);
+    if(owner[i]!==p.id){ counts[owner[i]]--; owner[i]=p.id; counts[p.id]++; }
+    expandBBox(p,gx,gy);
+  }
+  rebuildTerritory(gx0-1,gy0-1,gx1+1,gy1+1);
+}
+function findSpawn(){
+  for(let tries=0;tries<300;tries++){
+    const cx=rndRange(220,ARENA-220), cy=rndRange(220,ARENA-220);
+    let ok=true;
+    for(let a=0;a<12 && ok;a++){
+      const x=cx+Math.cos(a/12*6.283)*110, y=cy+Math.sin(a/12*6.283)*110;
+      if(ownerAt(x,y)!==0) ok=false;
+    }
+    if(ok && ownerAt(cx,cy)===0)
+      for(const p of players)
+        if(p.alive && Math.hypot(p.x-cx,p.y-cy)<340){ ok=false; break; }
+    if(ok) return [cx,cy];
+  }
+  return null;
+}
+function spawn(p,cx,cy){
+  if(cx===undefined){ const s=findSpawn(); if(!s) return false; [cx,cy]=s; }
+  p.bbox={x0:GRID,y0:GRID,x1:0,y1:0};
+  stampOwner(p,cx,cy,82);
+  p.x=cx; p.y=cy; p.angle=p.target=rnd()*Math.PI*2;
+  p.alive=true; p.trailing=false; p.trailPts=[]; p.trailLen=0; p.trailCells=[];
+  p.ai.phase="idle"; p.ai.wp=null;
+  return true;
+}
+function reset(seed){
+  seedRng(seed);
+  owner.fill(0); trailG.fill(0); counts.fill(0); tick=0;
+  players = PALETTE.map((_,i)=>makePlayer(i+1));
+  rebuildTerritory();
+  spawn(players[0],ARENA/2,ARENA/2);
+  for(let i=1;i<players.length;i++) spawn(players[i]);
+  particles.length=0; flashes.length=0;
+  snapCamera();
+}
+
+/* ---------- Efekty a zvuk ---------- */
+const particles=[], flashes=[];   // flashes: {x,y,r,color,t}
+function burst(x,y,color,n=24){
+  for(let i=0;i<n && particles.length<420;i++)
+    particles.push({x,y,vx:(rnd()-.5)*260,vy:(rnd()-.5)*260-40,
+      life:1,decay:1.6+rnd()*1.8,size:4+rnd()*7,color});
+}
+let toastTimer=0;
+function toast(msg){
+  const el=document.getElementById("toast");
+  el.textContent=msg; el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>el.classList.remove("show"),2200);
+}
+let audioCtx=null, muted=false;
+function beep(freq,dur=.12,type="sine",gain=.12,when=0){
+  if(muted || !audioCtx) return;
+  const t=audioCtx.currentTime+when, o=audioCtx.createOscillator(), g=audioCtx.createGain();
+  o.type=type; o.frequency.setValueAtTime(freq,t);
+  g.gain.setValueAtTime(gain,t); g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t+dur+.02);
+}
+const sndCapture=()=>{ beep(523,.12,"sine",.10); beep(659,.12,"sine",.10,.07); beep(784,.18,"sine",.11,.14); };
+const sndKill=()=>{ beep(880,.10,"triangle",.13); beep(1175,.16,"triangle",.12,.08); };
+const sndDie=()=>{ beep(392,.25,"sawtooth",.07); beep(262,.35,"sawtooth",.07,.14); beep(175,.5,"sawtooth",.06,.3); };
+
+/* ---------- Pravidla ---------- */
+function stampTrail(p,wx,wy){
+  const r=TRAIL_STAMP_R;
+  const gx0=Math.max(0,((wx-r)/CELL)|0), gx1=Math.min(GRID-1,((wx+r)/CELL)|0);
+  const gy0=Math.max(0,((wy-r)/CELL)|0), gy1=Math.min(GRID-1,((wy+r)/CELL)|0);
+  for(let gy=gy0;gy<=gy1;gy++) for(let gx=gx0;gx<=gx1;gx++){
+    if(Math.hypot((gx+.5)*CELL-wx,(gy+.5)*CELL-wy)>r) continue;
+    const i=idx(gx,gy);
+    if(trailG[i]!==p.id){ trailG[i]=p.id; p.trailCells.push(i); }
+  }
+}
+function clearTrail(p){
+  for(const i of p.trailCells) if(trailG[i]===p.id) trailG[i]=0;
+  p.trailCells=[]; p.trailPts=[]; p.trailLen=0; p.trailing=false;
+}
+function kill(p,by,cause){
+  if(!p.alive) return;
+  p.alive=false; p.respawnAt=tick+110;
+  burst(p.x,p.y,p.main,32);
+  clearTrail(p);
+  const b=p.bbox;
+  for(let gy=b.y0;gy<=b.y1;gy++) for(let gx=b.x0;gx<=b.x1;gx++){
+    const i=idx(gx,gy);
+    if(owner[i]===p.id){ owner[i]=0; counts[p.id]--; }
+  }
+  counts[p.id]=Math.max(0,counts[p.id]);
+  rebuildTerritory(b.x0-1,b.y0-1,b.x1+1,b.y1+1);
+  if(by && by!==p){ by.kills++;
+    if(by.id===1 && human){ toast("✂️ Přeřízl jsi stopu: "+p.name+"!"); sndKill(); } }
+  if(p.id===1 && human && state==="playing"){
+    state="dying"; sndDie();
+    setTimeout(()=>gameOver(cause,by),750);
+  }
+}
+
+/* Uzavření smyčky: flood-fill od okraje ohraničujícího obdélníku
+   (území + stopa) přes vše, co není moje území ani moje stopa.
+   Co flood nedosáhne, je uvnitř smyčky a stává se mým. */
+function capture(p){
+  let x0=p.bbox.x0, y0=p.bbox.y0, x1=p.bbox.x1, y1=p.bbox.y1;
+  for(const pt of p.trailPts){
+    const gx=(pt.x/CELL)|0, gy=(pt.y/CELL)|0;
+    if(gx<x0)x0=gx; if(gy<y0)y0=gy; if(gx>x1)x1=gx; if(gy>y1)y1=gy;
+  }
+  x0=Math.max(0,x0-3); y0=Math.max(0,y0-3);
+  x1=Math.min(GRID-1,x1+3); y1=Math.min(GRID-1,y1+3);
+  const barrier=i=>owner[i]===p.id||trailG[i]===p.id;
+  const seen=seenGrid, stack=[];
+  for(let x=x0;x<=x1;x++){ stack.push(idx(x,y0),idx(x,y1)); }
+  for(let y=y0;y<=y1;y++){ stack.push(idx(x0,y),idx(x1,y)); }
+  while(stack.length){
+    const i=stack.pop();
+    if(seen[i]||barrier(i)) continue;
+    seen[i]=1;
+    const x=i%GRID, y=(i/GRID)|0;
+    if(x>x0)stack.push(i-1); if(x<x1)stack.push(i+1);
+    if(y>y0)stack.push(i-GRID); if(y<y1)stack.push(i+GRID);
+  }
+  const before=counts[p.id], victims=new Set();
+  const headIdx=new Map();
+  for(const q of players) if(q!==p && q.alive) headIdx.set(cellAt(q.x,q.y),q);
+  for(let gy=y0;gy<=y1;gy++) for(let gx=x0;gx<=x1;gx++){
+    const i=idx(gx,gy), wasSeen=seen[i];
+    seen[i]=0;
+    if(wasSeen||owner[i]===p.id) continue;
+    if(trailG[i] && trailG[i]!==p.id) victims.add(trailG[i]);
+    if(headIdx.has(i)) victims.add(headIdx.get(i).id);
+    counts[owner[i]]--; owner[i]=p.id; counts[p.id]++;
+    trailG[i]=0; expandBBox(p,gx,gy);
+  }
+  clearTrail(p);
+  rebuildTerritory(x0-1,y0-1,x1+1,y1+1);
+  const gained=(counts[p.id]-before)/(GRID*GRID)*100;
+  flashes.push({x:p.x,y:p.y,r:60,color:p.light,t:performance.now()});
+  burst(p.x,p.y,p.light,14);
+  if(p.id===1 && human && gained>0.005){ toast("+"+fmtPct(gained)+" % území"); sndCapture(); }
+  for(const q of players){
+    if(q===p || !q.alive) continue;
+    if(victims.has(q.id) || counts[q.id]===0) kill(q,p,"capture");
+  }
+}
+
+/* Vzdálenost hlavy od stopy hráče q (jen segmenty starší než grace). */
+function trailDist(p,q,graceLen){
+  const pts=q.trailPts; let best=1e9;
+  const limit=q.trailLen-graceLen;
+  for(let i=1;i<pts.length;i++){
+    if(pts[i].cum>limit) break;
+    const d=distSeg(p.x,p.y,pts[i-1].x,pts[i-1].y,pts[i].x,pts[i].y);
+    if(d<best)best=d;
+  }
+  return best;
+}
+
+/* Jeden krok simulace (1/60 s) — všichni se hýbou současně. */
+function step(){
+  tick++;
+  for(const p of players){
+    if(!p.alive){
+      if(tick>=p.respawnAt && !(p.id===1 && human)) spawn(p);
+      continue;
+    }
+    if(p.id!==1 || !human) aiDecide(p);
+  }
+  // Nové pozice
+  const next=new Map(), deaths=new Map();
+  for(const p of players){
+    if(!p.alive) continue;
+    const turn=Math.max(-TURN*DT,Math.min(TURN*DT,angDiff(p.target,p.angle)));
+    const angle=p.angle+turn;
+    const nx=p.x+Math.cos(angle)*SPEED*DT;
+    const ny=p.y+Math.sin(angle)*SPEED*DT;
+    next.set(p,{x:nx,y:ny,angle});
+    if(nx<HEAD_R||ny<HEAD_R||nx>ARENA-HEAD_R||ny>ARENA-HEAD_R)
+      deaths.set(p,[null,"wall"]);
+  }
+  // Kolize se stopami (podle pozice po pohybu)
+  for(const p of players){
+    if(!p.alive || deaths.has(p)) continue;
+    const n=next.get(p), probe={x:n.x,y:n.y};
+    if(p.trailing && trailDist(probe,p,105)<HEAD_R+TRAIL_W/2-4)
+      deaths.set(p,[null,"own-trail"]);
+    for(const q of players){
+      if(q===p || !q.alive || !q.trailing) continue;
+      if(trailDist(probe,q,0)<HEAD_R+TRAIL_W/2-5){
+        if(!deaths.has(q)) deaths.set(q,[p,"cut"]);
+      }
+    }
+  }
+  // Čelní střet
+  const alive=players.filter(p=>p.alive);
+  for(let i=0;i<alive.length;i++) for(let j=i+1;j<alive.length;j++){
+    const a=alive[i], b=alive[j], na=next.get(a), nb=next.get(b);
+    if(Math.hypot(na.x-nb.x,na.y-nb.y)>HEAD_R*1.7) continue;
+    const aHome=ownerAt(a.x,a.y)===a.id, bHome=ownerAt(b.x,b.y)===b.id;
+    if(aHome && !bHome){ if(!deaths.has(b))deaths.set(b,[a,"clash"]); }
+    else if(bHome && !aHome){ if(!deaths.has(a))deaths.set(a,[b,"clash"]); }
+    else { if(!deaths.has(a))deaths.set(a,[b,"clash"]);
+           if(!deaths.has(b))deaths.set(b,[a,"clash"]); }
+  }
+  for(const [p,[by,cause]] of deaths) kill(p,by,cause);
+  // Pohyb přeživších + stopa / dobytí
+  for(const p of players){
+    if(!p.alive) continue;
+    const n=next.get(p), ox=p.x, oy=p.y;
+    p.x=n.x; p.y=n.y; p.angle=n.angle;
+    const inside=ownerAt(p.x,p.y)===p.id;
+    if(inside){
+      if(p.trailing){
+        if(p.trailLen>55) capture(p); else clearTrail(p);
+      }
+    } else {
+      if(!p.trailing){
+        p.trailing=true; p.trailPts=[{x:ox,y:oy,cum:0}]; p.trailLen=0;
+        stampTrail(p,ox,oy);
+      }
+      const last=p.trailPts[p.trailPts.length-1];
+      const d=Math.hypot(p.x-last.x,p.y-last.y);
+      if(d>=6){
+        p.trailLen+=d;
+        p.trailPts.push({x:p.x,y:p.y,cum:p.trailLen});
+        stampTrail(p,p.x,p.y);
+      }
+    }
+  }
+}
+
+/* ---------- AI soupeřů ----------
+   Výprava jako čtyřúhelník v libovolném úhlu: ven, do strany,
+   rovnoběžně zpět a domů. Steering k waypointům, pud sebezáchovy
+   při ohrožení stopy, občasné přeříznutí cizí stopy. */
+function steerTo(p,x,y){ p.target=Math.atan2(y-p.y,x-p.x); }
+function nearestOwnPoint(p){
+  let best=1e18,bx=p.ai.anchor[0],by=p.ai.anchor[1];
+  const b=p.bbox;
+  for(let gy=b.y0;gy<=b.y1;gy+=3) for(let gx=b.x0;gx<=b.x1;gx+=3){
+    if(owner[idx(gx,gy)]!==p.id) continue;
+    const x=(gx+.5)*CELL, y=(gy+.5)*CELL;
+    const d=(x-p.x)**2+(y-p.y)**2;
+    if(d<best){ best=d; bx=x; by=y; }
+  }
+  return [bx,by];
+}
+function goHome(p){
+  p.ai.phase="home"; p.ai.phaseT=0;
+  p.ai.wp = counts[p.id]>0 ? nearestOwnPoint(p) : p.ai.anchor;
+}
+function aiDecide(p){
+  const ai=p.ai;
+  ai.phaseT+=DT;
+  const inside=ownerAt(p.x,p.y)===p.id && !p.trailing;
+  if(inside){
+    if(ai.phase!=="out" && ai.phase!=="side"){
+      // Nová výprava: úhel s dostatkem místa k okraji arény.
+      let ang=rnd()*Math.PI*2, bestScore=-1;
+      for(let k=0;k<10;k++){
+        const a=rnd()*Math.PI*2;
+        const dx=Math.cos(a), dy=Math.sin(a);
+        let room=900;
+        if(dx>0.01)room=Math.min(room,(ARENA-120-p.x)/dx);
+        if(dx<-0.01)room=Math.min(room,(p.x-120)/-dx);
+        if(dy>0.01)room=Math.min(room,(ARENA-120-p.y)/dy);
+        if(dy<-0.01)room=Math.min(room,(p.y-120)/-dy);
+        const score=Math.min(room,700)+rnd()*160;
+        if(score>bestScore){ bestScore=score; ang=a; }
+      }
+      const side=rnd()<.5?1:-1;
+      const outLen=rndRange(210,430)*p.skill, sideLen=rndRange(170,380)*p.skill;
+      const dx=Math.cos(ang), dy=Math.sin(ang);
+      const px=-dy*side, py=dx*side;
+      ai.anchor=[p.x,p.y];
+      ai.wpOut=[p.x+dx*outLen, p.y+dy*outLen];
+      ai.wpSide=[ai.wpOut[0]+px*sideLen, ai.wpOut[1]+py*sideLen];
+      ai.wpBack=[p.x+px*sideLen, p.y+py*sideLen];
+      ai.phase="out"; ai.phaseT=0; ai.wp=ai.wpOut;
+    }
+    steerTo(p,ai.wp[0],ai.wp[1]);
+    return;
+  }
+  if(!p.trailing){ ai.phase="idle"; return; }
+  // Pud sebezáchovy: soupeř blízko mojí stopy → domů.
+  if(ai.phase!=="home" && (tick+p.id)%6===0){
+    for(const q of players){
+      if(q===p || !q.alive) continue;
+      if(trailDist(q,p,0)<85){ goHome(p); break; }
+    }
+  }
+  // Příležitost: cizí stopa poblíž → zkusit ji přeříznout.
+  if(ai.overrideT>0){
+    ai.overrideT-=DT;
+    steerTo(p,ai.overridePt[0],ai.overridePt[1]);
+    return;
+  }
+  if((tick+p.id*7)%30===0 && rnd()<.6*p.skill){
+    for(const q of players){
+      if(q===p || !q.alive || !q.trailing) continue;
+      let best=130,bp=null;
+      for(let i=0;i<q.trailPts.length;i+=2){
+        const pt=q.trailPts[i], d=Math.hypot(pt.x-p.x,pt.y-p.y);
+        if(d<best){ best=d; bp=pt; }
+      }
+      if(bp){ ai.overridePt=[bp.x,bp.y]; ai.overrideT=.8;
+        steerTo(p,bp.x,bp.y); return; }
+    }
+  }
+  // Posun mezi waypointy výpravy
+  const wp=ai.wp||ai.anchor;
+  const distWp=Math.hypot(wp[0]-p.x,wp[1]-p.y);
+  if(ai.phase==="out" && (distWp<42 || ai.phaseT>4)){
+    ai.phase="side"; ai.phaseT=0; ai.wp=ai.wpSide;
+  } else if(ai.phase==="side" && (distWp<42 || ai.phaseT>4)){
+    ai.phase="back"; ai.phaseT=0; ai.wp=ai.wpBack;
+  } else if(ai.phase==="back" && (distWp<42 || ai.phaseT>4)){
+    goHome(p);
+  } else if(ai.phase==="home" && ai.phaseT>1.2 && (tick+p.id)%30===0){
+    ai.wp=nearestOwnPoint(p);   // území se mezitím mohlo posunout
+  } else if(ai.phase==="idle"){
+    goHome(p);
+  }
+  if(p.trailLen>1500 && ai.phase!=="home") goHome(p);
+  const target=ai.wp||ai.anchor;
+  steerTo(p,target[0],target[1]);
+  // Zeď před sebou → stočit podél ní / domů
+  const aheadX=p.x+Math.cos(p.angle)*95, aheadY=p.y+Math.sin(p.angle)*95;
+  if(aheadX<40||aheadY<40||aheadX>ARENA-40||aheadY>ARENA-40){
+    if(ai.phase!=="home") goHome(p);
+    steerTo(p,ai.wp[0],ai.wp[1]);
+  }
+}
+
+/* ---------- Vykreslování ---------- */
+const canvas=document.getElementById("game"), ctx=canvas.getContext("2d");
+let W=0,H=0,DPR=1, scale=1, camX=ARENA/2, camY=ARENA/2;
+function resize(){
+  DPR=Math.min(devicePixelRatio||1,2);
+  W=innerWidth; H=innerHeight;
+  canvas.width=W*DPR; canvas.height=H*DPR;
+  canvas.style.width=W+"px"; canvas.style.height=H+"px";
+  scale = WHOLE ? Math.min(W,H)/(ARENA+140)
+                : Math.max(.72, Math.min(1.3, Math.min(W,H)/560));
+}
+addEventListener("resize",resize); resize();
+function snapCamera(){ const p=players[0]; if(p){ camX=p.x; camY=p.y; } }
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+}
+
+function draw(){
+  const p0=players[0], now=performance.now();
+  if(WHOLE){ camX=ARENA/2; camY=ARENA/2; }
+  else if(p0 && p0.alive){
+    const tx=p0.x+Math.cos(p0.angle)*46, ty=p0.y+Math.sin(p0.angle)*46;
+    camX+=(tx-camX)*.09; camY+=(ty-camY)*.09;
+    const vw=W/scale, vh=H/scale, m=46;
+    camX=Math.max(Math.min(ARENA/2,vw/2-m),Math.min(Math.max(ARENA/2,ARENA-vw/2+m),camX));
+    camY=Math.max(Math.min(ARENA/2,vh/2-m),Math.min(Math.max(ARENA/2,ARENA-vh/2+m),camY));
+  }
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.fillStyle="#cfdbe6"; ctx.fillRect(0,0,W,H);
+  const ox=W/2-camX*scale, oy=H/2-camY*scale;
+  ctx.fillStyle="#eef3f7";
+  ctx.fillRect(ox,oy,ARENA*scale,ARENA*scale);
+  // Jemná pozadí mřížka (jen vizuální, jako v Paper.io)
+  ctx.strokeStyle="rgba(90,120,150,.10)"; ctx.lineWidth=1; ctx.beginPath();
+  const stepG=60*scale;
+  for(let x=ox%stepG;x<W;x+=stepG){ ctx.moveTo(x,Math.max(0,oy)); ctx.lineTo(x,Math.min(H,oy+ARENA*scale)); }
+  for(let y=oy%stepG;y<H;y+=stepG){ ctx.moveTo(Math.max(0,ox),y); ctx.lineTo(Math.min(W,ox+ARENA*scale),y); }
+  ctx.stroke();
+  // Území z vyhlazeného rastru
+  ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality="high";
+  ctx.drawImage(terrCanvas,ox,oy,ARENA*scale,ARENA*scale);
+  // Záblesky po dobytí
+  for(let i=flashes.length-1;i>=0;i--){
+    const f=flashes[i], age=(now-f.t)/500;
+    if(age>=1){ flashes.splice(i,1); continue; }
+    ctx.globalAlpha=.5*(1-age); ctx.fillStyle=f.color;
+    ctx.beginPath();
+    ctx.arc(ox+f.x*scale,oy+f.y*scale,(f.r+age*130)*scale,0,7); ctx.fill();
+  }
+  ctx.globalAlpha=1;
+  // Stopy jako hladké pásy
+  const pulse=.78+.16*Math.sin(now/170);
+  ctx.lineCap="round"; ctx.lineJoin="round";
+  for(const p of players){
+    if(!p.alive || !p.trailing || p.trailPts.length<1) continue;
+    ctx.globalAlpha=pulse; ctx.strokeStyle=p.light;
+    ctx.lineWidth=TRAIL_W*scale;
+    ctx.beginPath();
+    ctx.moveTo(ox+p.trailPts[0].x*scale,oy+p.trailPts[0].y*scale);
+    for(const pt of p.trailPts) ctx.lineTo(ox+pt.x*scale,oy+pt.y*scale);
+    ctx.lineTo(ox+p.x*scale,oy+p.y*scale);
+    ctx.stroke();
+  }
+  ctx.globalAlpha=1;
+  // Hranice arény
+  ctx.strokeStyle="#e5484d"; ctx.lineWidth=5;
+  ctx.strokeRect(ox-2.5,oy-2.5,ARENA*scale+5,ARENA*scale+5);
+  // Částice
+  for(let i=particles.length-1;i>=0;i--){
+    const q=particles[i];
+    q.x+=q.vx*DT; q.y+=q.vy*DT; q.vy+=320*DT; q.life-=q.decay*DT;
+    if(q.life<=0){ particles.splice(i,1); continue; }
+    ctx.globalAlpha=Math.max(0,q.life); ctx.fillStyle=q.color;
+    const s=q.size*scale;
+    ctx.fillRect(ox+q.x*scale-s/2,oy+q.y*scale-s/2,s,s);
+  }
+  ctx.globalAlpha=1;
+  // Hráči (hráč navrch)
+  const order=[...players.slice(1),players[0]];
+  for(const p of order){
+    if(!p.alive) continue;
+    const cx=ox+p.x*scale, cy=oy+p.y*scale, s=HEAD_R*2*scale;
+    ctx.fillStyle="rgba(23,50,74,.25)";
+    ctx.beginPath(); ctx.ellipse(cx,cy+s*.48,s*.44,s*.17,0,0,7); ctx.fill();
+    ctx.save(); ctx.translate(cx,cy); ctx.rotate(p.angle);
+    ctx.fillStyle="rgba(23,50,74,.35)";
+    roundRect(-s/2,-s/2+s*.11,s,s,s*.27); ctx.fill();
+    ctx.fillStyle=p.dark; roundRect(-s/2,-s/2,s,s,s*.27); ctx.fill();
+    ctx.strokeStyle="rgba(255,255,255,.75)"; ctx.lineWidth=Math.max(1.5,s*.07);
+    roundRect(-s/2,-s/2,s,s,s*.27); ctx.stroke();
+    ctx.fillStyle="rgba(255,255,255,.35)";
+    roundRect(-s/2+s*.09,-s/2+s*.08,s*.62,s*.2,s*.1); ctx.fill();
+    for(const side of [-1,1]){           // oči vpředu (směr +x po rotaci)
+      const ex=s*.16, ey=side*s*.18;
+      ctx.fillStyle="#fff"; ctx.beginPath(); ctx.arc(ex,ey,s*.12,0,7); ctx.fill();
+      ctx.fillStyle="#17324a"; ctx.beginPath(); ctx.arc(ex+s*.05,ey,s*.062,0,7); ctx.fill();
+    }
+    ctx.restore();
+    if(scale>=.55){
+      ctx.font=`700 ${Math.max(10,13*scale)}px system-ui,sans-serif`;
+      const label=p.id===1&&human?"Ty":p.name, tw=ctx.measureText(label).width;
+      ctx.fillStyle="rgba(23,50,74,.55)";
+      roundRect(cx-tw/2-6,cy-s/2-24*scale,tw+12,18*scale,9*scale); ctx.fill();
+      ctx.fillStyle="#fff"; ctx.textAlign="center"; ctx.textBaseline="middle";
+      ctx.fillText(label,cx,cy-s/2-15*scale);
+    }
+  }
+  if(state==="paused"){
+    ctx.fillStyle="rgba(23,50,74,.35)"; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle="#fff"; ctx.font="800 34px system-ui,sans-serif";
+    ctx.textAlign="center"; ctx.fillText("⏸ Pauza",W/2,H/2);
+  }
+}
+
+/* ---------- HUD ---------- */
+const pctEl=document.getElementById("pct"), rankEl=document.getElementById("rankLine"),
+      boardEl=document.getElementById("board"), statsEl=document.getElementById("statsBox"),
+      mini=document.getElementById("minimap"), miniCtx=mini.getContext("2d");
+let hudAt=0;
+function updateHud(){
+  const now=performance.now();
+  if(now-hudAt<180) return; hudAt=now;
+  const sorted=[...players].sort((a,b)=>counts[b.id]-counts[a.id]);
+  const me=players[0], rank=sorted.indexOf(me)+1;
+  pctEl.innerHTML=fmtPct(pctOf(me))+"<small> %</small>";
+  rankEl.textContent="#"+rank+" z "+players.length+(me.trailing?" · na stopě! ⚠️":"");
+  boardEl.innerHTML=sorted.slice(0,5).map(p=>
+    `<div class="row${p.id===1?" me":""}"><span class="dot" style="background:${p.main}"></span>`+
+    `<span class="nm">${p.id===1&&human?"Ty":p.name}</span><span class="pc">${fmtPct(pctOf(p))} %</span></div>`).join("");
+  statsEl.textContent=`☠ ${me.kills}  ·  rekord ${fmtPct(Math.max(best,pctOf(me)))} %`;
+  miniCtx.fillStyle="#eef3f7"; miniCtx.fillRect(0,0,mini.width,mini.height);
+  miniCtx.imageSmoothingEnabled=true;
+  miniCtx.drawImage(terrCanvas,0,0,mini.width,mini.height);
+  if(me.alive && (now/400|0)%2===0){
+    const mx=me.x/ARENA*mini.width, my=me.y/ARENA*mini.height;
+    miniCtx.fillStyle="#17324a"; miniCtx.beginPath(); miniCtx.arc(mx,my,5,0,7); miniCtx.fill();
+    miniCtx.fillStyle="#fff"; miniCtx.beginPath(); miniCtx.arc(mx,my,2.6,0,7); miniCtx.fill();
+  }
+}
+
+/* ---------- Ovládání: analogový směr ---------- */
+function setTargetAngle(a){
+  if(!human || state!=="playing") return;
+  players[0].target=a;
+}
+const keysDown=new Set();
+const KEYVEC={ArrowUp:[0,-1],KeyW:[0,-1],ArrowDown:[0,1],KeyS:[0,1],
+              ArrowLeft:[-1,0],KeyA:[-1,0],ArrowRight:[1,0],KeyD:[1,0]};
+function applyKeys(){
+  let x=0,y=0;
+  for(const k of keysDown){ x+=KEYVEC[k][0]; y+=KEYVEC[k][1]; }
+  if(x||y) setTargetAngle(Math.atan2(y,x));
+}
+addEventListener("keydown",e=>{
+  const cov=document.querySelector(".coffee-ov");
+  if(cov && cov.style.display!=="none") return;
+  if(KEYVEC[e.code]){ e.preventDefault();
+    if(state==="menu") startGame();
+    keysDown.add(e.code); applyKeys();
+  }
+  if(e.code==="KeyP"||e.code==="Escape") togglePause();
+  if(e.code==="KeyR" && state==="over") startGame();
+  if(e.code==="Space"){ e.preventDefault();
+    if(state==="menu"||state==="over") startGame(); }
+});
+addEventListener("keyup",e=>{ keysDown.delete(e.code); applyKeys(); });
+let pointerAt=null;
+canvas.addEventListener("pointerdown",e=>{ pointerAt=[e.clientX,e.clientY]; });
+canvas.addEventListener("pointermove",e=>{
+  if(!pointerAt) return;
+  let dx=e.clientX-pointerAt[0], dy=e.clientY-pointerAt[1];
+  const dist=Math.hypot(dx,dy);
+  if(dist<16) return;
+  setTargetAngle(Math.atan2(dy,dx));   // směr tažení = směr jízdy
+  if(dist>90){                          // plovoucí kotva joysticku
+    pointerAt=[e.clientX-dx/dist*90, e.clientY-dy/dist*90];
+  }
+});
+addEventListener("pointerup",()=>pointerAt=null);
+addEventListener("pointercancel",()=>pointerAt=null);
+
+function togglePause(){
+  if(state==="playing") state="paused";
+  else if(state==="paused") state="playing";
+  document.getElementById("pauseBtn").textContent = state==="paused"?"▶":"⏸";
+}
+document.getElementById("pauseBtn").onclick=togglePause;
+document.getElementById("muteBtn").onclick=e=>{
+  muted=!muted; e.target.textContent=muted?"🔇":"🔊";
+};
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden && state==="playing" && human) togglePause();
+});
+
+/* ---------- Průběh hry ---------- */
+function startGame(){
+  if(!audioCtx){ try{ audioCtx=new (window.AudioContext||window.webkitAudioContext)(); }catch(_){} }
+  if(audioCtx && audioCtx.state==="suspended") audioCtx.resume();
+  human=true; state="playing";
+  document.getElementById("menu").classList.add("hidden");
+  document.getElementById("over").classList.add("hidden");
+  reset((Math.random()*1e9)|0);
+  players[0].angle=players[0].target=-Math.PI/2;   // start vzhůru
+  toast("Uzavři smyčku a rozšiř území!");
+}
+function gameOver(cause,by){
+  state="over";
+  const me=players[0], finalPct=Math.max(pctOf(me),me.peakPct||0);
+  if(finalPct>best){ best=finalPct; localStorage.setItem("uzemi-best",String(best)); }
+  const reasons={wall:"Narazil jsi do okraje arény. 🧱",
+    "own-trail":"Překřížil jsi vlastní stopu. 🌀",
+    cut:(by?by.name+" ti přeřízl(a) stopu. ✂️":"Přeřízli ti stopu. ✂️"),
+    clash:"Čelní střet nedopadl dobře. 💥",
+    capture:"Sebrali ti celé území. 🏳️"};
+  document.getElementById("overTitle").textContent="Konec!";
+  document.getElementById("overPct").textContent=fmtPct(finalPct)+" %";
+  document.getElementById("overInfo").textContent=
+    (reasons[cause]||"")+"  Zabití: "+me.kills+" · Rekord: "+fmtPct(best)+" %";
+  document.getElementById("over").classList.remove("hidden");
+}
+document.getElementById("playBtn").onclick=startGame;
+document.getElementById("againBtn").onclick=startGame;
+
+/* ---------- Hlavní smyčka ---------- */
+let lastT=performance.now(), acc=0;
+function frame(now){
+  requestAnimationFrame(frame);
+  const dt=Math.min(.25,(now-lastT)/1000); lastT=now;
+  if(!FREEZE && (state==="playing"||state==="dying"||state==="menu")){
+    acc+=dt;
+    while(acc>=DT){
+      acc-=DT; step();
+      const me=players[0];
+      me.peakPct=Math.max(me.peakPct||0,pctOf(me));
+    }
+  }
+  draw(); updateHud();
+}
+
+/* ---------- Start + debug rozhraní ---------- */
+reset(parseInt(params.get("seed")||"7",10));
+human=false; state="playing";
+if(AUTO) document.getElementById("menu").classList.add("hidden");
+const fastSec=parseFloat(params.get("fast")||"0");
+if(fastSec>0){ const n=Math.round(fastSec/DT);
+  for(let i=0;i<n;i++) step();
+  snapCamera();
+}
+draw(); updateHud();
+requestAnimationFrame(frame);
+
+window.__game={
+  ARENA, DT,
+  get state(){ return state; },
+  get tick(){ return tick; },
+  snapshot(){ return { tick, state,
+    players:players.map(p=>({id:p.id,name:p.name,alive:p.alive,
+      x:Math.round(p.x),y:Math.round(p.y),
+      angleDeg:Math.round(p.angle*180/Math.PI),
+      trailing:p.trailing,trailLen:Math.round(p.trailLen),
+      kills:p.kills,cells:counts[p.id],pct:+pctOf(p).toFixed(3)})) }; },
+  step(n=1){ for(let i=0;i<n;i++) step(); draw(); updateHud(); return this.snapshot(); },
+  setAngleDeg(d){ players[0].target=d*Math.PI/180; },
+  start(){ startGame(); },
+  debug:{
+    clear(){ owner.fill(0); trailG.fill(0); counts.fill(0);
+      for(const p of players){ p.alive=false; p.trailing=false;
+        p.trailPts=[]; p.trailCells=[]; p.kills=0;
+        p.bbox={x0:GRID,y0:GRID,x1:0,y1:0}; }
+      rebuildTerritory(); },
+    give(id,x,y,w,h){ const p=players[id-1];
+      const gx0=Math.max(0,(x/CELL)|0), gy0=Math.max(0,(y/CELL)|0);
+      const gx1=Math.min(GRID-1,((x+w)/CELL)|0), gy1=Math.min(GRID-1,((y+h)/CELL)|0);
+      for(let gy=gy0;gy<=gy1;gy++) for(let gx=gx0;gx<=gx1;gx++){
+        const i=idx(gx,gy);
+        if(owner[i]!==id){ counts[owner[i]]--; owner[i]=id; counts[id]++; }
+        expandBBox(p,gx,gy);
+      }
+      rebuildTerritory(gx0-1,gy0-1,gx1+1,gy1+1); },
+    place(id,x,y,angleDeg){ const p=players[id-1];
+      p.x=x; p.y=y; p.angle=p.target=angleDeg*Math.PI/180;
+      p.alive=true; p.trailing=false; p.trailPts=[]; p.trailCells=[];
+      p.ai.phase="idle"; },
+    setTrail(id,pts){ const p=players[id-1];
+      p.trailing=true; p.trailPts=[]; p.trailLen=0;
+      let prev=null;
+      for(const [x,y] of pts){
+        if(prev) p.trailLen+=Math.hypot(x-prev[0],y-prev[1]);
+        p.trailPts.push({x,y,cum:p.trailLen});
+        stampTrail(p,x,y); prev=[x,y];
+      } },
+    setHuman(v){ human=v; state="playing";
+      document.getElementById("menu").classList.add("hidden"); },
+  },
+};
+</script>
+<script>
+/* Kup mi kafe — QR platba (SPD) na účet 7750893014/6363, částky 20/30/50/100 Kč */
+(function(){
+  var QR={"20":"data:image/png;base64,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","30":"data:image/png;base64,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","50":"data:image/png;base64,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","100":"data:image/png;base64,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"};
+  var ACCOUNT="7750893014/6363";
+  var amount=50, ov=null;
+  function el(html){var d=document.createElement("div");d.innerHTML=html;return d.firstElementChild;}
+  function build(){
+    var style=document.createElement("style");
+    style.textContent=
+    ".coffee-ov{position:fixed;inset:0;z-index:9999;background:rgba(30,24,40,.55);display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,-apple-system,'Segoe UI',sans-serif}"+
+    ".coffee-box{background:#fffdf7;color:#3f3428;border-radius:28px;max-width:400px;width:100%;padding:24px 22px;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.35);max-height:92vh;overflow:auto}"+
+    ".coffee-box h2{margin:0 0 6px;font-size:26px}"+
+    ".coffee-box p{margin:0 0 14px;color:#8a7a63;font-size:15px;line-height:1.45}"+
+    ".coffee-amts{display:flex;gap:8px;justify-content:center;margin:0 0 14px}"+
+    ".coffee-amts button{flex:1;padding:12px 0;border:2px solid #e8d9bd;border-radius:16px;background:#fff;font-size:17px;font-weight:700;color:#3f3428;cursor:pointer;font-family:inherit}"+
+    ".coffee-amts button.on{border-color:#7d9b76;background:#eef4e9}"+
+    ".coffee-qr{width:min(64vw,250px);aspect-ratio:1;border-radius:16px;border:1px solid #eee3cb}"+
+    ".coffee-acc{margin:10px 0 4px;font-size:16px;font-weight:600;letter-spacing:.4px}"+
+    ".coffee-open{display:block;width:100%;margin:14px 0 8px;padding:15px;border:none;border-radius:999px;background:#7d9b76;color:#fff;font-size:17px;font-weight:700;cursor:pointer;font-family:inherit}"+
+    ".coffee-row{display:flex;gap:8px}"+
+    ".coffee-row button{flex:1;padding:12px;border:2px solid #e8d9bd;border-radius:999px;background:#fff;font-size:15px;font-weight:600;color:#3f3428;cursor:pointer;font-family:inherit}"+
+    ".coffee-note{margin-top:12px;font-size:13px;color:#a08c6d;line-height:1.4}";
+    document.head.appendChild(style);
+    ov=el('<div class="coffee-ov" role="dialog" aria-label="Kup mi kafe"><div class="coffee-box">'+
+      '<h2>☕ Kup mi kafe</h2>'+
+      '<p>Hra je zdarma. Když se ti líbí, můžeš mi poslat příspěvek na kafe — rovnou na účet, bez prostředníků. Díky!</p>'+
+      '<div class="coffee-amts">'+[20,30,50,100].map(function(a){
+        return '<button data-amt="'+a+'"'+(a===amount?' class="on"':'')+'>'+a+' Kč</button>';}).join("")+'</div>'+
+      '<img class="coffee-qr" alt="QR platba">'+
+      '<div class="coffee-acc">Účet: '+ACCOUNT+'</div>'+
+      '<button class="coffee-open">Otevřít v bankovní aplikaci</button>'+
+      '<div class="coffee-row"><button class="coffee-copy">Kopírovat číslo účtu</button>'+
+      '<button class="coffee-close">Zavřít</button></div>'+
+      '<div class="coffee-note">QR kód můžeš i naskenovat bankovní aplikací z jiného zařízení, nebo ho v ní načíst z galerie.</div>'+
+      '</div></div>');
+    document.body.appendChild(ov);
+    var img=ov.querySelector(".coffee-qr");
+    function setAmt(a){amount=a;img.src=QR[a];
+      ov.querySelectorAll("[data-amt]").forEach(function(b){b.classList.toggle("on",+b.dataset.amt===a);});}
+    setAmt(amount);
+    ov.querySelectorAll("[data-amt]").forEach(function(b){b.onclick=function(){setAmt(+b.dataset.amt);};});
+    ov.querySelector(".coffee-close").onclick=close;
+    ov.addEventListener("click",function(e){if(e.target===ov)close();});
+    ov.querySelector(".coffee-copy").onclick=function(){
+      var btn=this;
+      function done(){btn.textContent="Zkopírováno ✓";setTimeout(function(){btn.textContent="Kopírovat číslo účtu";},1600);}
+      if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(ACCOUNT).then(done,done);
+      else done();
+    };
+    ov.querySelector(".coffee-open").onclick=function(){
+      fetch(QR[amount]).then(function(r){return r.blob();}).then(function(blob){
+        var file=new File([blob],"kup-mi-kafe-"+amount+"kc.png",{type:"image/png"});
+        if(navigator.canShare&&navigator.canShare({files:[file]})){
+          return navigator.share({files:[file],title:"Kup mi kafe — "+amount+" Kč"});
+        }
+        var a=document.createElement("a");a.href=QR[amount];a.download=file.name;a.click();
+      }).catch(function(){});
+    };
+  }
+  function open(){if(!ov)build();ov.style.display="flex";}
+  function close(){if(ov)ov.style.display="none";}
+  window.Coffee={open:open,close:close};
+})();
+
+document.querySelectorAll("[data-coffee]").forEach(b=>b.onclick=()=>window.Coffee.open());
+</script>
+</body>
+</html>
