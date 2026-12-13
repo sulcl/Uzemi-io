@@ -1,5 +1,5 @@
 /* Území.io — offline cache (PWA) */
-const CACHE = "uzemi-io-v6";
+const CACHE = "uzemi-io-v7";
 const ASSETS = ["./", "index.html", "manifest.webmanifest", "icon.svg"];
 
 self.addEventListener("install", e => {

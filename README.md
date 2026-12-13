@@ -9,7 +9,7 @@ a vnitřek je tvůj. Když ti soupeř přeřízne stopu, končíš — a totéž
 
 - 🟦 Uzavřením smyčky mimo vlastní území dobudeš její vnitřek — včetně cizího území uvnitř. Smyčku uzavřeš i dotykem vlastní stopy.
 - ✂️ Když někomu přeřízneš stopu, převezmeš jeho území i stopu — z přechodné stopy se stane tvoje trvalé území včetně prostoru, který uzavírala. Hlavička poraženého jede ve vláčku za tebou.
-- 🧱 Okraj arény nezabíjí, jen tě nepustí dál.
+- 🧱 Okraj arény nezabíjí, jen tě nepustí dál. Srážka dvou hlav oba odrazí kus zpět.
 - 🎮 Ovládání: tažení prstem/myší ve směru jízdy (analogově, i diagonálně),
   nebo šipky / WASD. Pauza je na klávese P.
 - 🤖 Proti tobě hraje 7 AI soupeřů s různou šikovností; žebříček a minimapa

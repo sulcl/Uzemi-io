@@ -94,7 +94,7 @@
     <div class="rules">
       🟦 Vyjeď ze svého území a uzavři smyčku — vnitřek je tvůj. Smyčku uzavřeš i dotykem vlastní stopy.<br>
       ✂️ Když někomu přeřízneš stopu, převezmeš jeho území i stopu. Totéž platí obráceně.<br>
-      🧱 Okraj arény tě jen zastaví, neublíží ti. Hlavičky poražených jedou ve vláčku za tebou!<br>
+      🧱 Okraj arény tě jen zastaví a srážka hlav oba odrazí zpět. Hlavičky poražených jedou ve vláčku za tebou!<br>
       🎮 Šipky / WASD, nebo tahej prstem ve směru jízdy.
     </div>
     <button class="play" id="playBtn">▶&nbsp; Hrát</button><br>
@@ -220,7 +220,7 @@ function makePlayer(id){
   return { id, ...PALETTE[id-1], skill:SKILL[id-1],
     x:0,y:0, angle:0, target:0, alive:false, kills:0, respawnAt:0,
     trailing:false, trailPts:[], trailLen:0, trailCells:[],
-    trophies:[], hist:[],
+    trophies:[], hist:[], kx:0, ky:0, clashCd:0,
     bbox:{x0:0,y0:0,x1:0,y1:0}, peakPct:0,
     ai:{phase:"idle", wp:null, anchor:[0,0], phaseT:0, overrideT:0, overridePt:null} };
 }
@@ -263,7 +263,7 @@ function spawn(p,cx,cy){
   stampOwner(p,cx,cy,82);
   p.x=cx; p.y=cy; p.angle=p.target=rnd()*Math.PI*2;
   p.alive=true; p.trailing=false; p.trailPts=[]; p.trailLen=0; p.trailCells=[];
-  p.trophies=[]; p.hist=[{x:cx,y:cy,angle:p.angle}];
+  p.trophies=[]; p.hist=[{x:cx,y:cy,angle:p.angle}]; p.kx=0; p.ky=0; p.clashCd=0;
   p.ai.phase="idle"; p.ai.wp=null;
   return true;
 }
@@ -465,8 +465,11 @@ function step(){
     const turn=Math.max(-TURN*DT,Math.min(TURN*DT,angDiff(p.target,p.angle)));
     const angle=p.angle+turn;
     // Okraj arény nezabíjí — jen nepustí dál (podél stěny lze klouzat).
-    const nx=Math.max(HEAD_R,Math.min(ARENA-HEAD_R,p.x+Math.cos(angle)*SPEED*DT));
-    const ny=Math.max(HEAD_R,Math.min(ARENA-HEAD_R,p.y+Math.sin(angle)*SPEED*DT));
+    const nx=Math.max(HEAD_R,Math.min(ARENA-HEAD_R,
+      p.x+Math.cos(angle)*SPEED*DT+p.kx*DT));
+    const ny=Math.max(HEAD_R,Math.min(ARENA-HEAD_R,
+      p.y+Math.sin(angle)*SPEED*DT+p.ky*DT));
+    p.kx*=.88; p.ky*=.88;   // doznívání odrazu po srážce hlav
     next.set(p,{x:nx,y:ny,angle});
   }
   // Kolize se stopami (podle pozice po pohybu)
@@ -479,21 +482,37 @@ function step(){
       ownTouch.add(p);
     for(const q of players){
       if(q===p || !q.alive || !q.trailing) continue;
-      if(trailDist(probe,q,0)<HEAD_R+TRAIL_W/2-5){
+      if(trailDist(probe,q,45)<HEAD_R+TRAIL_W/2-5){
         if(!deaths.has(q)) deaths.set(q,[p,"cut"]);
       }
     }
   }
-  // Čelní střet
+  // Srážka hlav nezabíjí — oba se odrazí kus zpět jako kuličky.
   const alive=players.filter(p=>p.alive);
   for(let i=0;i<alive.length;i++) for(let j=i+1;j<alive.length;j++){
     const a=alive[i], b=alive[j], na=next.get(a), nb=next.get(b);
-    if(Math.hypot(na.x-nb.x,na.y-nb.y)>HEAD_R*1.7) continue;
-    const aHome=ownerAt(a.x,a.y)===a.id, bHome=ownerAt(b.x,b.y)===b.id;
-    if(aHome && !bHome){ if(!deaths.has(b))deaths.set(b,[a,"clash"]); }
-    else if(bHome && !aHome){ if(!deaths.has(a))deaths.set(a,[b,"clash"]); }
-    else { if(!deaths.has(a))deaths.set(a,[b,"clash"]);
-           if(!deaths.has(b))deaths.set(b,[a,"clash"]); }
+    if(deaths.has(a)||deaths.has(b)) continue;
+    if(tick<a.clashCd||tick<b.clashCd) continue;
+    let dx=nb.x-na.x, dy=nb.y-na.y;
+    const dist=Math.hypot(dx,dy);
+    if(dist>HEAD_R*2.4) continue;
+    if(dist<.01){ dx=1; dy=0; }
+    const ux=dx/(dist||1), uy=dy/(dist||1);   // osa srážky a→b
+    const push=(HEAD_R*1.9-dist)/2;
+    for(const [p,n,sgn] of [[a,na,-1],[b,nb,1]]){
+      // Odraz směru jízdy přes osu srážky + impuls dozadu.
+      const vx=Math.cos(n.angle), vy=Math.sin(n.angle);
+      const dot=vx*ux*sgn+vy*uy*sgn;
+      const rx=vx-2*dot*ux*sgn, ry=vy-2*dot*uy*sgn;
+      n.angle=Math.atan2(ry,rx);
+      p.target=n.angle;
+      p.kx+=ux*sgn*430; p.ky+=uy*sgn*430;
+      n.x=Math.max(HEAD_R,Math.min(ARENA-HEAD_R,n.x+ux*sgn*push));
+      n.y=Math.max(HEAD_R,Math.min(ARENA-HEAD_R,n.y+uy*sgn*push));
+      p.clashCd=tick+36;
+    }
+    burst((na.x+nb.x)/2,(na.y+nb.y)/2,"#ffffff",10);
+    if((a.id===1||b.id===1)&&human) beep(220,.09,"triangle",.09);
   }
   for(const [p,[by,cause]] of deaths) kill(p,by,cause);
   // Pohyb přeživších + stopa / dobytí
@@ -869,7 +888,6 @@ function gameOver(cause,by){
   const me=players[0], finalPct=Math.max(pctOf(me),me.peakPct||0);
   if(finalPct>best){ best=finalPct; localStorage.setItem("uzemi-best",String(best)); }
   const reasons={cut:(by?by.name+" ti přeřízl(a) stopu a převzal(a) tvoje území. ✂️":"Přeřízli ti stopu. ✂️"),
-    clash:"Čelní střet nedopadl dobře. 💥",
     capture:"Sebrali ti celé území. 🏳️"};
   document.getElementById("overTitle").textContent="Konec!";
   document.getElementById("overPct").textContent=fmtPct(finalPct)+" %";
@@ -878,7 +896,7 @@ function gameOver(cause,by){
   document.getElementById("over").classList.remove("hidden");
 }
 /* Instalace jako aplikace (PWA) + offline režim + aktualizace */
-const VERSION="1.5";
+const VERSION="1.6";
 document.getElementById("verLine").textContent="verze "+VERSION;
 let swReg=null, reloadingForUpdate=false;
 function showUpdateBar(){ document.getElementById("updateBar").hidden=false; }
