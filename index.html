@@ -94,7 +94,7 @@
     <div class="rules">
       🟦 Vyjeď ze svého území a uzavři smyčku — vnitřek je tvůj. Smyčku uzavřeš i dotykem vlastní stopy.<br>
       ✂️ Když někomu přeřízneš stopu, převezmeš jeho území i stopu. Totéž platí obráceně.<br>
-      🧱 Pozor na okraj arény.<br>
+      🧱 Okraj arény tě jen zastaví, neublíží ti. Hlavičky poražených jedou ve vláčku za tebou!<br>
       🎮 Šipky / WASD, nebo tahej prstem ve směru jízdy.
     </div>
     <button class="play" id="playBtn">▶&nbsp; Hrát</button><br>
@@ -220,6 +220,7 @@ function makePlayer(id){
   return { id, ...PALETTE[id-1], skill:SKILL[id-1],
     x:0,y:0, angle:0, target:0, alive:false, kills:0, respawnAt:0,
     trailing:false, trailPts:[], trailLen:0, trailCells:[],
+    trophies:[], hist:[],
     bbox:{x0:0,y0:0,x1:0,y1:0}, peakPct:0,
     ai:{phase:"idle", wp:null, anchor:[0,0], phaseT:0, overrideT:0, overridePt:null} };
 }
@@ -262,6 +263,7 @@ function spawn(p,cx,cy){
   stampOwner(p,cx,cy,82);
   p.x=cx; p.y=cy; p.angle=p.target=rnd()*Math.PI*2;
   p.alive=true; p.trailing=false; p.trailPts=[]; p.trailLen=0; p.trailCells=[];
+  p.trophies=[]; p.hist=[{x:cx,y:cy,angle:p.angle}];
   p.ai.phase="idle"; p.ai.wp=null;
   return true;
 }
@@ -373,7 +375,10 @@ function kill(p,by,cause){
   }
   rebuildTerritory(b.x0-1,b.y0-1,b.x1+1,b.y1+1);
   if(heir) flashes.push({x:p.x,y:p.y,r:70,color:heir.light,t:performance.now()});
-  if(by && by!==p){ by.kills++;
+  if(by && by!==p && by.alive){ by.kills++;
+    // Hlavička poraženého jede ve vláčku za vítězem.
+    by.trophies.push({main:p.main,dark:p.dark,light:p.light,name:p.name});
+    if(by.trophies.length>20) by.trophies.shift();
     if(by.id===1 && human){
       toast(heir ? "✂️ Přeřízl jsi stopu: "+p.name+" a převzal jeho území i stopu!"
                  : "✂️ Přeřízl jsi stopu: "+p.name+"!");
@@ -459,11 +464,10 @@ function step(){
     if(!p.alive) continue;
     const turn=Math.max(-TURN*DT,Math.min(TURN*DT,angDiff(p.target,p.angle)));
     const angle=p.angle+turn;
-    const nx=p.x+Math.cos(angle)*SPEED*DT;
-    const ny=p.y+Math.sin(angle)*SPEED*DT;
+    // Okraj arény nezabíjí — jen nepustí dál (podél stěny lze klouzat).
+    const nx=Math.max(HEAD_R,Math.min(ARENA-HEAD_R,p.x+Math.cos(angle)*SPEED*DT));
+    const ny=Math.max(HEAD_R,Math.min(ARENA-HEAD_R,p.y+Math.sin(angle)*SPEED*DT));
     next.set(p,{x:nx,y:ny,angle});
-    if(nx<HEAD_R||ny<HEAD_R||nx>ARENA-HEAD_R||ny>ARENA-HEAD_R)
-      deaths.set(p,[null,"wall"]);
   }
   // Kolize se stopami (podle pozice po pohybu)
   const ownTouch=new Set();
@@ -497,6 +501,11 @@ function step(){
     if(!p.alive) continue;
     const n=next.get(p), ox=p.x, oy=p.y;
     p.x=n.x; p.y=n.y; p.angle=n.angle;
+    const lastHist=p.hist[p.hist.length-1];
+    if(!lastHist || Math.hypot(p.x-lastHist.x,p.y-lastHist.y)>=5){
+      p.hist.push({x:p.x,y:p.y,angle:p.angle});
+      if(p.hist.length>280) p.hist.shift();
+    }
     const inside=ownerAt(p.x,p.y)===p.id;
     if(inside){
       if(p.trailing){
@@ -641,6 +650,42 @@ function roundRect(x,y,w,h,r){
   ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
 }
 
+function drawHead(cx,cy,s,angle,dark){
+  ctx.fillStyle="rgba(23,50,74,.25)";
+  ctx.beginPath(); ctx.ellipse(cx,cy+s*.48,s*.44,s*.17,0,0,7); ctx.fill();
+  ctx.save(); ctx.translate(cx,cy); ctx.rotate(angle);
+  ctx.fillStyle="rgba(23,50,74,.35)";
+  roundRect(-s/2,-s/2+s*.11,s,s,s*.27); ctx.fill();
+  ctx.fillStyle=dark; roundRect(-s/2,-s/2,s,s,s*.27); ctx.fill();
+  ctx.strokeStyle="rgba(255,255,255,.75)"; ctx.lineWidth=Math.max(1.5,s*.07);
+  roundRect(-s/2,-s/2,s,s,s*.27); ctx.stroke();
+  ctx.fillStyle="rgba(255,255,255,.35)";
+  roundRect(-s/2+s*.09,-s/2+s*.08,s*.62,s*.2,s*.1); ctx.fill();
+  for(const side of [-1,1]){           // oči vpředu (směr +x po rotaci)
+    const ex=s*.16, ey=side*s*.18;
+    ctx.fillStyle="#fff"; ctx.beginPath(); ctx.arc(ex,ey,s*.12,0,7); ctx.fill();
+    ctx.fillStyle="#17324a"; ctx.beginPath(); ctx.arc(ex+s*.05,ey,s*.062,0,7); ctx.fill();
+  }
+  ctx.restore();
+}
+/* Pozice na dráze hráče ve vzdálenosti dist za jeho hlavou (vláček). */
+function trainPos(p,dist){
+  const h=p.hist;
+  if(!h.length) return {x:p.x-Math.cos(p.angle)*dist,y:p.y-Math.sin(p.angle)*dist,angle:p.angle};
+  let acc=Math.hypot(p.x-h[h.length-1].x,p.y-h[h.length-1].y);
+  let px=p.x, py=p.y;
+  for(let i=h.length-1;i>=0;i--){
+    const seg=Math.hypot(px-h[i].x,py-h[i].y);
+    if(acc+seg>=dist){
+      const t=seg>0?(dist-acc)/seg:0;
+      return {x:px+(h[i].x-px)*t,y:py+(h[i].y-py)*t,angle:h[i].angle};
+    }
+    acc+=seg; px=h[i].x; py=h[i].y;
+  }
+  const first=h[0], rest=dist-acc;
+  return {x:first.x-Math.cos(first.angle)*rest,
+          y:first.y-Math.sin(first.angle)*rest,angle:first.angle};
+}
 function draw(){
   const p0=players[0], now=performance.now();
   if(WHOLE){ camX=ARENA/2; camY=ARENA/2; }
@@ -706,22 +751,12 @@ function draw(){
   for(const p of order){
     if(!p.alive) continue;
     const cx=ox+p.x*scale, cy=oy+p.y*scale, s=HEAD_R*2*scale;
-    ctx.fillStyle="rgba(23,50,74,.25)";
-    ctx.beginPath(); ctx.ellipse(cx,cy+s*.48,s*.44,s*.17,0,0,7); ctx.fill();
-    ctx.save(); ctx.translate(cx,cy); ctx.rotate(p.angle);
-    ctx.fillStyle="rgba(23,50,74,.35)";
-    roundRect(-s/2,-s/2+s*.11,s,s,s*.27); ctx.fill();
-    ctx.fillStyle=p.dark; roundRect(-s/2,-s/2,s,s,s*.27); ctx.fill();
-    ctx.strokeStyle="rgba(255,255,255,.75)"; ctx.lineWidth=Math.max(1.5,s*.07);
-    roundRect(-s/2,-s/2,s,s,s*.27); ctx.stroke();
-    ctx.fillStyle="rgba(255,255,255,.35)";
-    roundRect(-s/2+s*.09,-s/2+s*.08,s*.62,s*.2,s*.1); ctx.fill();
-    for(const side of [-1,1]){           // oči vpředu (směr +x po rotaci)
-      const ex=s*.16, ey=side*s*.18;
-      ctx.fillStyle="#fff"; ctx.beginPath(); ctx.arc(ex,ey,s*.12,0,7); ctx.fill();
-      ctx.fillStyle="#17324a"; ctx.beginPath(); ctx.arc(ex+s*.05,ey,s*.062,0,7); ctx.fill();
+    // Vláček hlaviček poražených soupeřů
+    for(let i=p.trophies.length-1;i>=0;i--){
+      const tp=trainPos(p,(i+1)*44);
+      drawHead(ox+tp.x*scale,oy+tp.y*scale,s*.78,tp.angle,p.trophies[i].dark);
     }
-    ctx.restore();
+    drawHead(cx,cy,s,p.angle,p.dark);
     if(scale>=.55){
       ctx.font=`700 ${Math.max(10,13*scale)}px system-ui,sans-serif`;
       const label=p.id===1&&human?"Ty":p.name, tw=ctx.measureText(label).width;
@@ -833,8 +868,7 @@ function gameOver(cause,by){
   state="over";
   const me=players[0], finalPct=Math.max(pctOf(me),me.peakPct||0);
   if(finalPct>best){ best=finalPct; localStorage.setItem("uzemi-best",String(best)); }
-  const reasons={wall:"Narazil jsi do okraje arény. 🧱",
-    cut:(by?by.name+" ti přeřízl(a) stopu a převzal(a) tvoje území. ✂️":"Přeřízli ti stopu. ✂️"),
+  const reasons={cut:(by?by.name+" ti přeřízl(a) stopu a převzal(a) tvoje území. ✂️":"Přeřízli ti stopu. ✂️"),
     clash:"Čelní střet nedopadl dobře. 💥",
     capture:"Sebrali ti celé území. 🏳️"};
   document.getElementById("overTitle").textContent="Konec!";
@@ -844,7 +878,7 @@ function gameOver(cause,by){
   document.getElementById("over").classList.remove("hidden");
 }
 /* Instalace jako aplikace (PWA) + offline režim + aktualizace */
-const VERSION="1.4";
+const VERSION="1.5";
 document.getElementById("verLine").textContent="verze "+VERSION;
 let swReg=null, reloadingForUpdate=false;
 function showUpdateBar(){ document.getElementById("updateBar").hidden=false; }
@@ -948,7 +982,8 @@ window.__game={
       x:Math.round(p.x),y:Math.round(p.y),
       angleDeg:Math.round(p.angle*180/Math.PI),
       trailing:p.trailing,trailLen:Math.round(p.trailLen),
-      kills:p.kills,cells:counts[p.id],pct:+pctOf(p).toFixed(3)})) }; },
+      kills:p.kills,trophies:p.trophies.length,
+      cells:counts[p.id],pct:+pctOf(p).toFixed(3)})) }; },
   step(n=1){ for(let i=0;i<n;i++) step(); draw(); updateHud(); return this.snapshot(); },
   setAngleDeg(d){ players[0].target=d*Math.PI/180; },
   start(){ startGame(); },
@@ -956,6 +991,7 @@ window.__game={
     clear(){ owner.fill(0); trailG.fill(0); counts.fill(0);
       for(const p of players){ p.alive=false; p.trailing=false;
         p.trailPts=[]; p.trailCells=[]; p.kills=0; p.respawnAt=1e9;
+        p.trophies=[]; p.hist=[];
         p.bbox={x0:GRID,y0:GRID,x1:0,y1:0}; }
       rebuildTerritory(); },
     give(id,x,y,w,h){ const p=players[id-1];
@@ -970,6 +1006,7 @@ window.__game={
     place(id,x,y,angleDeg){ const p=players[id-1];
       p.x=x; p.y=y; p.angle=p.target=angleDeg*Math.PI/180;
       p.alive=true; p.trailing=false; p.trailPts=[]; p.trailCells=[];
+      p.hist=[{x,y,angle:p.angle}];
       p.ai.phase="idle"; },
     setTrail(id,pts){ const p=players[id-1];
       p.trailing=true; p.trailPts=[]; p.trailLen=0;
