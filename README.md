@@ -7,8 +7,8 @@ a vnitřek je tvůj. Když ti soupeř přeřízne stopu, končíš — a totéž
 
 ## Jak se hraje
 
-- 🟦 Uzavřením smyčky mimo vlastní území dobudeš její vnitřek — včetně cizího území uvnitř.
-- ✂️ Přeříznutí stopy zabíjí jejího majitele. Pozor i na vlastní stopu a okraj arény.
+- 🟦 Uzavřením smyčky mimo vlastní území dobudeš její vnitřek — včetně cizího území uvnitř. Smyčku uzavřeš i dotykem vlastní stopy.
+- ✂️ Když někomu přeřízneš stopu, převezmeš jeho území. Pozor na okraj arény.
 - 🎮 Ovládání: tažení prstem/myší ve směru jízdy (analogově, i diagonálně),
   nebo šipky / WASD. Pauza je na klávese P.
 - 🤖 Proti tobě hraje 7 AI soupeřů s různou šikovností; žebříček a minimapa

@@ -84,9 +84,9 @@
     <h1>Území<span class="io">.io</span></h1>
     <p>Základní verze ve stylu Paper.io — pak ji spolu odlišíme.</p>
     <div class="rules">
-      🟦 Vyjeď ze svého území a uzavři smyčku — vnitřek je tvůj.<br>
-      ✂️ Když ti někdo přeřízne stopu, končíš. Totéž platí pro něj.<br>
-      🧱 Pozor na okraj arény a na vlastní stopu.<br>
+      🟦 Vyjeď ze svého území a uzavři smyčku — vnitřek je tvůj. Smyčku uzavřeš i dotykem vlastní stopy.<br>
+      ✂️ Když někomu přeřízneš stopu, převezmeš jeho území. Totéž platí obráceně.<br>
+      🧱 Pozor na okraj arény.<br>
       🎮 Šipky / WASD, nebo tahej prstem ve směru jízdy.
     </div>
     <button class="play" id="playBtn">▶&nbsp; Hrát</button><br>
@@ -305,15 +305,25 @@ function kill(p,by,cause){
   p.alive=false; p.respawnAt=tick+110;
   burst(p.x,p.y,p.main,32);
   clearTrail(p);
+  // Přeříznutí stopy: území oběti přechází na toho, kdo stopu přeřízl.
+  const heir=(cause==="cut" && by && by!==p && by.alive) ? by : null;
   const b=p.bbox;
   for(let gy=b.y0;gy<=b.y1;gy++) for(let gx=b.x0;gx<=b.x1;gx++){
     const i=idx(gx,gy);
-    if(owner[i]===p.id){ owner[i]=0; counts[p.id]--; }
+    if(owner[i]===p.id){
+      counts[p.id]--;
+      if(heir){ owner[i]=heir.id; counts[heir.id]++; expandBBox(heir,gx,gy); }
+      else owner[i]=0;
+    }
   }
   counts[p.id]=Math.max(0,counts[p.id]);
   rebuildTerritory(b.x0-1,b.y0-1,b.x1+1,b.y1+1);
+  if(heir) flashes.push({x:p.x,y:p.y,r:70,color:heir.light,t:performance.now()});
   if(by && by!==p){ by.kills++;
-    if(by.id===1 && human){ toast("✂️ Přeřízl jsi stopu: "+p.name+"!"); sndKill(); } }
+    if(by.id===1 && human){
+      toast(heir ? "✂️ Přeřízl jsi stopu: "+p.name+" a převzal jeho území!"
+                 : "✂️ Přeřízl jsi stopu: "+p.name+"!");
+      sndKill(); } }
   if(p.id===1 && human && state==="playing"){
     state="dying"; sndDie();
     setTimeout(()=>gameOver(cause,by),750);
@@ -402,11 +412,13 @@ function step(){
       deaths.set(p,[null,"wall"]);
   }
   // Kolize se stopami (podle pozice po pohybu)
+  const ownTouch=new Set();
   for(const p of players){
     if(!p.alive || deaths.has(p)) continue;
     const n=next.get(p), probe={x:n.x,y:n.y};
-    if(p.trailing && trailDist(probe,p,105)<HEAD_R+TRAIL_W/2-4)
-      deaths.set(p,[null,"own-trail"]);
+    // Dotyk vlastní stopy smyčku uzavírá a zabírá území (neprohrává se).
+    if(p.trailing && p.trailLen>140 && trailDist(probe,p,105)<HEAD_R+TRAIL_W/2-4)
+      ownTouch.add(p);
     for(const q of players){
       if(q===p || !q.alive || !q.trailing) continue;
       if(trailDist(probe,q,0)<HEAD_R+TRAIL_W/2-5){
@@ -448,6 +460,7 @@ function step(){
         p.trailPts.push({x:p.x,y:p.y,cum:p.trailLen});
         stampTrail(p,p.x,p.y);
       }
+      if(ownTouch.has(p)) capture(p);   // uzavření smyčky o vlastní stopu
     }
   }
 }
@@ -767,8 +780,7 @@ function gameOver(cause,by){
   const me=players[0], finalPct=Math.max(pctOf(me),me.peakPct||0);
   if(finalPct>best){ best=finalPct; localStorage.setItem("uzemi-best",String(best)); }
   const reasons={wall:"Narazil jsi do okraje arény. 🧱",
-    "own-trail":"Překřížil jsi vlastní stopu. 🌀",
-    cut:(by?by.name+" ti přeřízl(a) stopu. ✂️":"Přeřízli ti stopu. ✂️"),
+    cut:(by?by.name+" ti přeřízl(a) stopu a převzal(a) tvoje území. ✂️":"Přeřízli ti stopu. ✂️"),
     clash:"Čelní střet nedopadl dobře. 💥",
     capture:"Sebrali ti celé území. 🏳️"};
   document.getElementById("overTitle").textContent="Konec!";
