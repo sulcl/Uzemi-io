@@ -59,6 +59,14 @@
     font-size:16px;font-weight:800;padding:11px 24px;border-radius:999px;font-family:inherit}
   .coffeeBtn:active{transform:scale(.96)}
   .big{font-size:52px;font-weight:900;color:#2f7bff;line-height:1.1}
+  .ver{font-size:12px;color:#8aa3b8;margin:12px 0 0}
+  #updateBar{position:fixed;z-index:30;top:calc(12px + env(safe-area-inset-top));left:50%;
+    transform:translateX(-50%);background:#17324a;color:#fff;font-weight:700;font-size:15px;
+    padding:10px 12px 10px 18px;border-radius:999px;box-shadow:0 10px 30px rgba(23,50,74,.4);
+    display:flex;align-items:center;gap:12px;white-space:nowrap}
+  #updateBar[hidden]{display:none}
+  #updateBar button{border:none;cursor:pointer;background:#2f7bff;color:#fff;font-weight:800;
+    font-size:15px;padding:9px 18px;border-radius:999px}
   @media (max-width:560px){
     #pct{font-size:24px} #board{min-width:118px;font-size:12px;padding:7px 10px}
     #minimap{width:76px;height:76px} .card h1{font-size:34px} .card{padding:24px 22px}
@@ -91,8 +99,15 @@
     </div>
     <button class="play" id="playBtn">▶&nbsp; Hrát</button><br>
     <button class="coffeeBtn" id="installBtn" hidden>📲 Nainstalovat aplikaci</button><br>
-    <button class="coffeeBtn" data-coffee>☕ Kup mi kafe</button>
+    <button class="coffeeBtn" data-coffee>☕ Kup mi kafe</button><br>
+    <button class="coffeeBtn updateBtn">↻ Zkontrolovat aktualizaci</button>
+    <p class="ver" id="verLine"></p>
   </div>
+</div>
+
+<div id="updateBar" hidden>
+  <span>✨ Nová verze je připravená</span>
+  <button id="updateNowBtn">Aktualizovat</button>
 </div>
 
 <div class="overlay hidden" id="over">
@@ -101,7 +116,8 @@
     <div class="big" id="overPct">0,00 %</div>
     <p id="overInfo"></p>
     <button class="play" id="againBtn">↻&nbsp; Hrát znovu</button><br>
-    <button class="coffeeBtn" data-coffee>☕ Kup mi kafe</button>
+    <button class="coffeeBtn" data-coffee>☕ Kup mi kafe</button><br>
+    <button class="coffeeBtn updateBtn">↻ Zkontrolovat aktualizaci</button>
   </div>
 </div>
 
@@ -789,9 +805,55 @@ function gameOver(cause,by){
     (reasons[cause]||"")+"  Zabití: "+me.kills+" · Rekord: "+fmtPct(best)+" %";
   document.getElementById("over").classList.remove("hidden");
 }
-/* Instalace jako aplikace (PWA) + offline režim */
-if("serviceWorker" in navigator && location.protocol.startsWith("http"))
-  navigator.serviceWorker.register("sw.js").catch(()=>{});
+/* Instalace jako aplikace (PWA) + offline režim + aktualizace */
+const VERSION="1.2";
+document.getElementById("verLine").textContent="verze "+VERSION;
+let swReg=null, reloadingForUpdate=false;
+function showUpdateBar(){ document.getElementById("updateBar").hidden=false; }
+async function applyUpdate(){
+  if(!navigator.onLine){ toast("Jsi offline — aktualizace počká na internet."); return; }
+  toast("Stahuju nejnovější verzi…");
+  try{
+    if(swReg){
+      await swReg.update();
+      if(swReg.waiting) swReg.waiting.postMessage("SKIP_WAITING");
+    }
+    if("caches" in window){
+      const keys=await caches.keys();
+      await Promise.all(keys.map(k=>caches.delete(k)));
+    }
+  }catch(_){ /* i tak zkusíme znovu načíst */ }
+  reloadingForUpdate=true;
+  location.reload();
+}
+for(const b of document.querySelectorAll(".updateBtn")) b.onclick=applyUpdate;
+document.getElementById("updateNowBtn").onclick=applyUpdate;
+if("serviceWorker" in navigator && location.protocol.startsWith("http")){
+  const hadController=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register("sw.js").then(reg=>{
+    swReg=reg;
+    if(hadController && reg.waiting) showUpdateBar();
+    reg.addEventListener("updatefound",()=>{
+      const nw=reg.installing;
+      if(!nw) return;
+      nw.addEventListener("statechange",()=>{
+        if(hadController && nw.state==="installed") showUpdateBar();
+      });
+    });
+    reg.update().catch(()=>{});
+  }).catch(()=>{});
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{
+    if(reloadingForUpdate || !hadController) return;
+    showUpdateBar();
+  });
+  let lastUpdateCheck=Date.now();
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden || !swReg) return;
+    if(Date.now()-lastUpdateCheck<60000) return;
+    lastUpdateCheck=Date.now();
+    swReg.update().catch(()=>{});
+  });
+}
 let installPrompt=null;
 addEventListener("beforeinstallprompt",e=>{
   e.preventDefault(); installPrompt=e;

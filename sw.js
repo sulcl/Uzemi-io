@@ -1,5 +1,5 @@
 /* Území.io — offline cache (PWA) */
-const CACHE = "uzemi-io-v2";
+const CACHE = "uzemi-io-v3";
 const ASSETS = ["./", "index.html", "manifest.webmanifest", "icon.svg"];
 
 self.addEventListener("install", e => {
@@ -8,6 +8,10 @@ self.addEventListener("install", e => {
       .then(c => c.addAll(ASSETS))
       .then(() => self.skipWaiting())
   );
+});
+
+self.addEventListener("message", e => {
+  if (e.data === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("activate", e => {
