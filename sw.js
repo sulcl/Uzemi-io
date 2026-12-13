@@ -1,5 +1,5 @@
 /* Území.io — offline cache (PWA) */
-const CACHE = "uzemi-io-v3";
+const CACHE = "uzemi-io-v4";
 const ASSETS = ["./", "index.html", "manifest.webmanifest", "icon.svg"];
 
 self.addEventListener("install", e => {
@@ -24,6 +24,11 @@ self.addEventListener("activate", e => {
 
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
+  // Stažení aktuální verze: vždy čerstvě ze serveru, bez offline cache.
+  if (new URL(e.request.url).searchParams.has("stahnout")) {
+    e.respondWith(fetch(e.request, { cache: "no-store" }));
+    return;
+  }
   e.respondWith(
     fetch(e.request)
       .then(res => {
