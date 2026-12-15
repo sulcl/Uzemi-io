@@ -103,6 +103,7 @@
     <button class="coffeeBtn updateBtn">↻ Zkontrolovat aktualizaci</button><br>
     <button id="downloadBtn" title="Záloha: uloží hru jako jeden HTML soubor" style="border:0;background:none;margin-top:16px;padding:6px 10px;font-size:13px;color:#8aa0b4;cursor:pointer;font-family:inherit;text-decoration:underline;text-underline-offset:3px">⬇️ Záloha hry (stáhnout jako soubor)</button>
     <div id="dalsi-aplikace" style="margin-top:22px;text-align:left"></div>
+    <div id="napady" style="text-align:center"></div>
     <p class="ver" id="verLine"></p>
   </div>
 </div>
@@ -897,7 +898,7 @@ function gameOver(cause,by){
   document.getElementById("over").classList.remove("hidden");
 }
 /* Instalace jako aplikace (PWA) + offline režim + aktualizace */
-const VERSION="1.8";
+const VERSION="1.9";
 document.getElementById("verLine").textContent="verze "+VERSION;
 let swReg=null, reloadingForUpdate=false;
 function showUpdateBar(){ document.getElementById("updateBar").hidden=false; }
@@ -1130,7 +1131,7 @@ window.downloadCurrentVersion = async function(filename){
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
 };
-document.getElementById("downloadBtn").onclick=()=>window.downloadCurrentVersion("uzemi-io.html");
+document.getElementById("downloadBtn").onclick=()=>{try{window.Mereni&&Mereni.udalost('stazeni-zalohy');}catch(e){} window.downloadCurrentVersion("uzemi-io.html");};
 </script>
 <script>
 /* Další moje aplikace — společný snippet pro všechny aplikace.
@@ -1293,6 +1294,369 @@ document.getElementById("downloadBtn").onclick=()=>window.downloadCurrentVersion
   else auto();
 })();
 MojeAplikace.render(document.getElementById("dalsi-aplikace"),{self:"uzemi-io",theme:"light"});
+</script>
+<script>
+/* Anonymní měření používání — společný snippet pro všechny aplikace.
+   Počítá spuštění, instalace a stažení zálohy. Žádná jména, žádné cookies,
+   žádný fingerprinting: zařízení je náhodné ID v localStorage.
+   OFFLINE: události se ukládají do fronty v localStorage a odešlou se při
+   příštím připojení; server je započítá ke dni, kdy skutečně proběhly,
+   a duplicity pozná podle ID události.
+   Snippet nikdy nesmí rozbít aplikaci ani zdržovat spuštění — všechno je
+   v try/catch a odesílání běží až po načtení, na pozadí.
+   Respektuje Do Not Track (pak neměří vůbec).
+   Použití:
+     Mereni.init({ app: 'vzory', verze: '2.1' });
+     Mereni.udalost('stazeni-zalohy');   // z tlačítka zálohy
+   Instalace se hlásí sama přes událost appinstalled. */
+(function () {
+  if (window.Mereni) return;
+  var ENDPOINT = 'https://mereni-aplikaci.ludek-sulc.workers.dev/udalost';
+  var KLIC_ID = 'mereni-zarizeni-v1';
+  var KLIC_FRONTA = 'mereni-fronta-v1';
+  var MAX_FRONTA = 200;
+  var nastaveni = null;
+  var odesilaSe = false;
+
+  function noveId() {
+    try {
+      if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    } catch (e) {}
+    return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+  }
+  function uloz(klic, hodnota) {
+    try { localStorage.setItem(klic, hodnota); } catch (e) {}
+  }
+  function nacti(klic) {
+    try { return localStorage.getItem(klic); } catch (e) { return null; }
+  }
+  function idZarizeni() {
+    var id = nacti(KLIC_ID);
+    if (!id) { id = noveId(); uloz(KLIC_ID, id); }
+    return id;
+  }
+  function fronta() {
+    try {
+      var f = JSON.parse(nacti(KLIC_FRONTA) || '[]');
+      return Array.isArray(f) ? f : [];
+    } catch (e) { return []; }
+  }
+  function ulozFrontu(f) { uloz(KLIC_FRONTA, JSON.stringify(f.slice(-MAX_FRONTA))); }
+  function rezim() {
+    try {
+      if (window.matchMedia && matchMedia('(display-mode: standalone)').matches) return 'instalovana';
+      if (navigator.standalone) return 'instalovana';
+    } catch (e) {}
+    return 'prohlizec';
+  }
+  function typZarizeni() {
+    try {
+      var sirka = Math.min(screen.width || 0, screen.height || 0);
+      var dotyk = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+      if (!dotyk) return 'pocitac';
+      return sirka >= 600 ? 'tablet' : 'mobil';
+    } catch (e) { return 'neznamy'; }
+  }
+  function zakazano() {
+    try { return navigator.doNotTrack === '1' || window.doNotTrack === '1'; } catch (e) { return false; }
+  }
+
+  function zaznamenej(typ) {
+    try {
+      if (!nastaveni || zakazano()) return;
+      var f = fronta();
+      f.push({
+        id: noveId(), app: nastaveni.app, typ: typ, cas: Date.now(),
+        zarizeni: idZarizeni(), verze: nastaveni.verze || 'neznama',
+        rezim: rezim(), zarizeniTyp: typZarizeni(),
+      });
+      ulozFrontu(f);
+      posli();
+    } catch (e) {}
+  }
+
+  function posli() {
+    try {
+      if (odesilaSe || !nastaveni || zakazano()) return;
+      var endpoint = nastaveni.endpoint || ENDPOINT;
+      if (endpoint.indexOf('NAHRADIT') !== -1) return; // Worker ještě není nasazený
+      var f = fronta();
+      if (!f.length) return;
+      var davka = f.slice(0, 50);
+      odesilaSe = true;
+      fetch(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain' },
+        body: JSON.stringify({ udalosti: davka }),
+        keepalive: true,
+        credentials: 'omit',
+      }).then(function (r) {
+        odesilaSe = false;
+        if (r && r.ok) {
+          var odeslana = {};
+          davka.forEach(function (u) { odeslana[u.id] = 1; });
+          ulozFrontu(fronta().filter(function (u) { return !odeslana[u.id]; }));
+          if (fronta().length) posli();
+        }
+      }).catch(function () { odesilaSe = false; /* zůstává ve frontě na příště */ });
+    } catch (e) { odesilaSe = false; }
+  }
+
+  /* Při zavírání stránky ještě zkusit beacon; frontu nemažeme, server
+     duplicity deduplikuje podle ID události a příští spuštění frontu vyčistí. */
+  function posliBeacon() {
+    try {
+      if (!nastaveni || zakazano()) return;
+      var endpoint = nastaveni.endpoint || ENDPOINT;
+      if (endpoint.indexOf('NAHRADIT') !== -1) return;
+      var f = fronta();
+      if (!f.length || !navigator.sendBeacon) return;
+      navigator.sendBeacon(endpoint,
+        new Blob([JSON.stringify({ udalosti: f.slice(0, 50) })], { type: 'text/plain' }));
+    } catch (e) {}
+  }
+
+  window.Mereni = {
+    init: function (opts) {
+      try {
+        if (!opts || !opts.app || nastaveni) return;
+        nastaveni = opts;
+        window.addEventListener('appinstalled', function () { zaznamenej('instalace'); });
+        window.addEventListener('online', posli);
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'hidden') posliBeacon();
+        });
+        window.addEventListener('pagehide', posliBeacon);
+        /* Spuštění zaznamenat hned (správný čas), odeslání až po načtení. */
+        zaznamenej('spusteni');
+      } catch (e) {}
+    },
+    udalost: function (typ) {
+      if (typ === 'stazeni-zalohy' || typ === 'instalace') zaznamenej(typ);
+    },
+    /* Jen pro testy a ladění. */
+    _fronta: fronta,
+    _posli: posli,
+  };
+})();
+Mereni.init({app:'uzemi-io', verze:'1.9'});
+</script>
+<script>
+/* Nápady a připomínky — společný snippet pro všechny aplikace.
+   Nenápadný odkaz „💡 Nápad nebo připomínka“ otevře krátký formulář.
+   Žádné povinné jméno ani e-mail, kontakt je dobrovolný.
+   OFFLINE: zpráva se uloží do fronty v localStorage a odešle se při
+   příštím připojení; server duplicity pozná podle ID zprávy.
+   Anti-spam: honeypot skryté pole + limity na serveru. Žádná IP adresa
+   se neukládá, zařízení je totéž náhodné ID jako u měření.
+   Použití:
+     Napady.render(kontejner, { app: 'vzory', verze: '2.2', theme: 'svetla' });
+   theme: 'svetla' (výchozí) nebo 'tmava'. */
+(function () {
+  if (window.Napady) return;
+  var ENDPOINT = 'https://mereni-aplikaci.ludek-sulc.workers.dev/zprava';
+  var KLIC_ID = 'mereni-zarizeni-v1';
+  var KLIC_FRONTA = 'napady-fronta-v1';
+  var MAX_FRONTA = 20;
+
+  function noveId() {
+    try {
+      if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    } catch (e) {}
+    return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+  }
+  function uloz(klic, hodnota) { try { localStorage.setItem(klic, hodnota); } catch (e) {} }
+  function nacti(klic) { try { return localStorage.getItem(klic); } catch (e) { return null; } }
+  function idZarizeni() {
+    var id = nacti(KLIC_ID);
+    if (!id) { id = noveId(); uloz(KLIC_ID, id); }
+    return id;
+  }
+  function fronta() {
+    try {
+      var f = JSON.parse(nacti(KLIC_FRONTA) || '[]');
+      return Array.isArray(f) ? f : [];
+    } catch (e) { return []; }
+  }
+  function ulozFrontu(f) { uloz(KLIC_FRONTA, JSON.stringify(f.slice(-MAX_FRONTA))); }
+
+  var odesilaSe = false;
+  function posliFrontu(hotovo) {
+    try {
+      if (odesilaSe) { if (hotovo) hotovo(false); return; }
+      var f = fronta();
+      if (!f.length) { if (hotovo) hotovo(true); return; }
+      var davka = f.slice(0, 10);
+      odesilaSe = true;
+      fetch(ENDPOINT, {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain' },
+        body: JSON.stringify({ zpravy: davka }),
+        keepalive: true,
+        credentials: 'omit',
+      }).then(function (r) {
+        odesilaSe = false;
+        if (r && r.ok) {
+          var odeslana = {};
+          davka.forEach(function (z) { odeslana[z.id] = 1; });
+          ulozFrontu(fronta().filter(function (z) { return !odeslana[z.id]; }));
+          if (hotovo) hotovo(true);
+          if (fronta().length) posliFrontu(null);
+        } else if (hotovo) hotovo(false);
+      }).catch(function () { odesilaSe = false; if (hotovo) hotovo(false); });
+    } catch (e) { odesilaSe = false; if (hotovo) hotovo(false); }
+  }
+
+  function el(tag, styl, text) {
+    var e = document.createElement(tag);
+    if (styl) e.setAttribute('style', styl);
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function otevriFormular(nastaveni) {
+    var tmava = nastaveni.theme === 'tmava';
+    var pozadi = tmava ? '#241d33' : '#fffdf8';
+    var text = tmava ? '#f2ecff' : '#3f3428';
+    var tichy = tmava ? '#b7a8d9' : '#8a7a63';
+    var ramecek = tmava ? '#4a3d6b' : '#e5dcc9';
+    var vstupPozadi = tmava ? '#171126' : '#ffffff';
+
+    var overlay = el('div', 'position:fixed;inset:0;background:rgba(30,22,45,.55);z-index:99999;' +
+      'display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box');
+    var karta = el('div', 'background:' + pozadi + ';color:' + text + ';border:1px solid ' + ramecek +
+      ';border-radius:20px;padding:22px;width:min(94vw,420px);max-height:92vh;overflow:auto;' +
+      'box-shadow:0 18px 50px rgba(0,0,0,.35);font-family:system-ui,sans-serif;box-sizing:border-box');
+    overlay.appendChild(karta);
+
+    function zavri() { try { overlay.remove(); } catch (e) { overlay.style.display = 'none'; } }
+    overlay.addEventListener('click', function (ev) { if (ev.target === overlay) zavri(); });
+
+    var hlavicka = el('div', 'display:flex;justify-content:space-between;align-items:center;margin-bottom:4px');
+    hlavicka.appendChild(el('h2', 'font-size:19px;margin:0', '💡 Nápad nebo připomínka'));
+    var zavritBtn = el('button', 'border:0;background:transparent;color:' + tichy +
+      ';font-size:22px;line-height:1;cursor:pointer;padding:4px 8px', '×');
+    zavritBtn.type = 'button';
+    zavritBtn.setAttribute('aria-label', 'Zavřít');
+    zavritBtn.addEventListener('click', zavri);
+    hlavicka.appendChild(zavritBtn);
+    karta.appendChild(hlavicka);
+    karta.appendChild(el('p', 'color:' + tichy + ';font-size:13.5px;margin:0 0 14px;line-height:1.45',
+      'Napiš, co by aplikaci vylepšilo, co nefunguje, nebo co se ti líbí. Nepiš prosím osobní údaje.'));
+
+    var typy = el('div', 'display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap');
+    var zvolenyTyp = 'napad';
+    var typTlacitka = {};
+    [['napad', '💡 Nápad'], ['chyba', '🐞 Chyba'], ['pochvala', '❤️ Pochvala']].forEach(function (par) {
+      var b = el('button', '', par[1]);
+      b.type = 'button';
+      b.dataset.typ = par[0];
+      function styl() {
+        var aktivni = zvolenyTyp === par[0];
+        b.setAttribute('style', 'border:1.5px solid ' + (aktivni ? '#7d9b76' : ramecek) +
+          ';background:' + (aktivni ? (tmava ? '#2e4030' : '#eef4e9') : vstupPozadi) +
+          ';color:' + text + ';border-radius:999px;padding:8px 14px;font-size:14px;cursor:pointer');
+      }
+      b.addEventListener('click', function () {
+        zvolenyTyp = par[0];
+        Object.keys(typTlacitka).forEach(function (k) { typTlacitka[k](); });
+      });
+      typTlacitka[par[0]] = styl;
+      styl();
+      typy.appendChild(b);
+    });
+    karta.appendChild(typy);
+
+    var poleStyl = 'width:100%;box-sizing:border-box;padding:12px;border:1.5px solid ' + ramecek +
+      ';border-radius:12px;font-size:16px;background:' + vstupPozadi + ';color:' + text +
+      ';font-family:inherit;margin-bottom:10px';
+    var zpravaPole = el('textarea', poleStyl + ';min-height:110px;resize:vertical');
+    zpravaPole.maxLength = 1000;
+    zpravaPole.placeholder = 'Tvoje zpráva…';
+    zpravaPole.setAttribute('aria-label', 'Tvoje zpráva');
+    karta.appendChild(zpravaPole);
+
+    var kontaktPole = el('input', poleStyl);
+    kontaktPole.type = 'text';
+    kontaktPole.maxLength = 120;
+    kontaktPole.placeholder = 'Kontakt pro odpověď (nepovinné)';
+    kontaktPole.setAttribute('aria-label', 'Kontakt pro odpověď, nepovinné');
+    karta.appendChild(kontaktPole);
+
+    /* Honeypot: lidé ho nevidí, roboti ho vyplní. */
+    var med = el('input', 'position:absolute;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0');
+    med.type = 'text';
+    med.name = 'web';
+    med.tabIndex = -1;
+    med.setAttribute('autocomplete', 'off');
+    med.setAttribute('aria-hidden', 'true');
+    karta.appendChild(med);
+
+    var stav = el('p', 'font-size:14px;margin:2px 0 10px;min-height:20px;color:' + tichy, '');
+    karta.appendChild(stav);
+
+    var odeslat = el('button', 'width:100%;padding:13px;border:0;border-radius:12px;background:#7d9b76;' +
+      'color:#fff;font-size:16px;font-weight:650;cursor:pointer', 'Odeslat');
+    odeslat.type = 'button';
+    odeslat.addEventListener('click', function () {
+      var textZpravy = (zpravaPole.value || '').trim();
+      if (!textZpravy) {
+        stav.textContent = 'Nejdřív prosím napiš zprávu.';
+        zpravaPole.focus();
+        return;
+      }
+      var zprava = {
+        id: noveId(), app: nastaveni.app, typ: zvolenyTyp,
+        text: textZpravy.slice(0, 1000),
+        kontakt: (kontaktPole.value || '').trim().slice(0, 120),
+        verze: nastaveni.verze || 'neznama', cas: Date.now(),
+        zarizeni: idZarizeni(), web: med.value || '',
+      };
+      var f = fronta();
+      f.push(zprava);
+      ulozFrontu(f);
+      odeslat.disabled = true;
+      stav.textContent = 'Odesílám…';
+      posliFrontu(function (odeslano) {
+        karta.innerHTML = '';
+        karta.appendChild(el('h2', 'font-size:19px;margin:0 0 8px', 'Děkuji! 💚'));
+        karta.appendChild(el('p', 'color:' + tichy + ';font-size:14.5px;line-height:1.5;margin:0 0 16px',
+          odeslano ? 'Zpráva odešla. Každý nápad pomáhá aplikaci vylepšit.'
+                   : 'Zpráva je uložená a odešle se sama, jakmile budeš online.'));
+        var ok = el('button', 'width:100%;padding:13px;border:0;border-radius:12px;background:#7d9b76;' +
+          'color:#fff;font-size:16px;font-weight:650;cursor:pointer', 'Zavřít');
+        ok.type = 'button';
+        ok.addEventListener('click', zavri);
+        karta.appendChild(ok);
+      });
+    });
+    karta.appendChild(odeslat);
+    document.body.appendChild(overlay);
+    try { zpravaPole.focus(); } catch (e) {}
+  }
+
+  window.Napady = {
+    render: function (kontejner, nastaveni) {
+      try {
+        if (!kontejner || !nastaveni || !nastaveni.app) return;
+        var tmava = nastaveni.theme === 'tmava';
+        var odkaz = el('button', 'border:0;background:transparent;cursor:pointer;font:inherit;' +
+          'font-size:14px;padding:10px 6px;color:' + (tmava ? '#cdbcf2' : '#6d5f4a') +
+          ';text-decoration:underline;text-underline-offset:3px', '💡 Nápad nebo připomínka');
+        odkaz.type = 'button';
+        odkaz.addEventListener('click', function () { otevriFormular(nastaveni); });
+        kontejner.appendChild(odkaz);
+        /* Doslat případné offline zprávy z minula. */
+        posliFrontu(null);
+        window.addEventListener('online', function () { posliFrontu(null); });
+      } catch (e) {}
+    },
+    /* Jen pro testy a ladění. */
+    _fronta: fronta,
+    _posli: posliFrontu,
+  };
+})();
+Napady.render(document.getElementById('napady'),{app:'uzemi-io',verze:'1.9',theme:'svetla'});
 </script>
 </body>
 </html>
