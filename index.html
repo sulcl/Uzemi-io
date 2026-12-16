@@ -1264,6 +1264,7 @@ function startGame(){
   reset((Math.random()*1e9)|0);
   players[0].angle=players[0].target=-Math.PI/2;   // start vzhůru
   toast(I18n.t("uzemi.uzavri"));
+  if(window.Zpet) Zpet.hra();
 }
 function gameOver(cause,by){
   state="over";
@@ -1276,9 +1277,10 @@ function gameOver(cause,by){
   document.getElementById("overInfo").textContent=
     (reasons[cause]||"")+"  "+I18n.t("uzemi.zabitiRekord",{zabiti:me.kills,rekord:fmtPct(best)});
   document.getElementById("over").classList.remove("hidden");
+  if(window.Zpet) Zpet.konec();
 }
 /* Instalace jako aplikace (PWA) + offline režim + aktualizace */
-const VERSION="2.0";
+const VERSION="2.1";
 function renderTexty(){
   document.title=I18n.t("uzemi.titulek");
   document.querySelector('meta[name="description"]').content=I18n.t("uzemi.meta");
@@ -1550,8 +1552,10 @@ window.__game={
       }).catch(function(){});
     };
   }
-  function open(){if(!ov)build();ov.style.display="flex";}
-  function close(){if(ov)ov.style.display="none";}
+  function open(){if(!ov)build();ov.style.display="flex";
+    if(window.Zpet)Zpet.panelOtevren('kafe',open);}
+  function close(){if(ov)ov.style.display="none";
+    if(window.Zpet)Zpet.panelZavren('kafe');}
   window.Coffee={open:open,close:close};
 })();
 
@@ -1902,7 +1906,7 @@ MojeAplikace.render(document.getElementById("dalsi-aplikace"),{self:"uzemi-io",t
   };
 })();
 
-Mereni.init({app:'uzemi-io', verze:'2.0'});
+Mereni.init({app:'uzemi-io', verze:'2.1'});
 </script>
 <script>
 /* Nápady a připomínky — společný snippet pro všechny aplikace.
@@ -2016,7 +2020,9 @@ Mereni.init({app:'uzemi-io', verze:'2.0'});
       'box-shadow:0 18px 50px rgba(0,0,0,.35);font-family:system-ui,sans-serif;box-sizing:border-box');
     overlay.appendChild(karta);
 
-    function zavri() { try { overlay.remove(); } catch (e) { overlay.style.display = 'none'; } }
+    overlay.className = 'napady-ov';
+    function zavri() { try { overlay.remove(); } catch (e) { overlay.style.display = 'none'; }
+      if (window.Zpet) Zpet.panelZavren('napady'); }
     overlay.addEventListener('click', function (ev) { if (ev.target === overlay) zavri(); });
 
     var hlavicka = el('div', 'display:flex;justify-content:space-between;align-items:center;margin-bottom:4px');
@@ -2118,6 +2124,7 @@ Mereni.init({app:'uzemi-io', verze:'2.0'});
     });
     karta.appendChild(odeslat);
     document.body.appendChild(overlay);
+    if (window.Zpet) Zpet.panelOtevren('napady', function () { otevriFormular(nastaveni); });
     try { zpravaPole.focus(); } catch (e) {}
   }
 
@@ -2148,7 +2155,87 @@ Mereni.init({app:'uzemi-io', verze:'2.0'});
   };
 })();
 
-Napady.render(document.getElementById('napady'),{app:'uzemi-io',verze:'2.0',theme:'svetla'});
+Napady.render(document.getElementById('napady'),{app:'uzemi-io',verze:'2.1',theme:'svetla'});
+</script>
+<script>
+/* Systémové tlačítko Zpět (Android back/gesto, History API).
+   Vrstvy nad sebou: menu (základní záznam historie) -> hra, po konci
+   hry se záznam hry nahradí vrstvou konec (Zpět z konce vede na menu,
+   ne zpět do mrtvé hry); panely (kafe, napady) leží nad aktuální
+   obrazovkou. Zpět vždy zavře nejvrchnější vrstvu; na menu žádný
+   záznam navíc není, takže Zpět aplikaci opustí. Vnitřní Zavřít
+   panelu odstraní jeho záznam přes history.back(), aby následující
+   systémové Zpět neudělalo dvojí skok. URL se nemění (sdílení jazyka
+   přes ?lang= zůstává). Když History API selže (stažený soubor),
+   aplikace běží dál, jen Zpět rovnou opustí. */
+(function () {
+  if (window.Zpet) return;
+  var vrstvy = [{ id: 0, typ: 'menu' }], pozice = 0, dalsiId = 1;
+  var zHistorie = false; // právě zavíráme/otevíráme kvůli popstate
+  function uloz(v) { return { uzemi: v.typ, id: v.id }; }
+  try { history.replaceState(uloz(vrstvy[0]), '', location.href); } catch (e) {}
+  function tlac(typ, otevri) {
+    if (vrstvy[pozice].typ === typ) return; // už jsme tam (dvojí otevření)
+    vrstvy.length = pozice + 1; // zahodit dopředné záznamy
+    var v = { id: dalsiId++, typ: typ, otevri: otevri || null };
+    vrstvy.push(v); pozice++;
+    try { history.pushState(uloz(v), '', location.href); } catch (e) {}
+  }
+  function naMenu() {
+    human = false; state = 'playing'; // za menu běží demo jako při startu
+    document.getElementById('pauseBtn').textContent = '⏸';
+    document.getElementById('over').classList.add('hidden');
+    document.getElementById('menu').classList.remove('hidden');
+  }
+  function zavriVrstvu(v) {
+    zHistorie = true;
+    try {
+      if (v.typ === 'kafe') { if (window.Coffee) Coffee.close(); }
+      else if (v.typ === 'napady') {
+        var o = document.querySelector('.napady-ov'); if (o) o.remove();
+      }
+      else if (v.typ === 'hra' || v.typ === 'konec') naMenu();
+    } finally { zHistorie = false; }
+  }
+  function otevriVrstvu(v) { // jen dopředná navigace (gesto vpřed)
+    zHistorie = true;
+    try {
+      if (v.otevri) v.otevri();
+      else if (v.typ === 'hra') startGame();
+      else if (v.typ === 'konec') {
+        human = false; state = 'over';
+        document.getElementById('menu').classList.add('hidden');
+        document.getElementById('over').classList.remove('hidden');
+      }
+    } finally { zHistorie = false; }
+  }
+  addEventListener('popstate', function (e) {
+    var s = e.state;
+    if (!s || typeof s.id !== 'number') return; // cizí záznam historie
+    var nova = -1;
+    for (var i = 0; i < vrstvy.length; i++)
+      if (vrstvy[i].id === s.id) { nova = i; break; }
+    if (nova < 0) return;
+    while (pozice > nova) { zavriVrstvu(vrstvy[pozice]); pozice--; }
+    while (pozice < nova) { pozice++; otevriVrstvu(vrstvy[pozice]); }
+  });
+  window.Zpet = {
+    hra: function () { if (!zHistorie) tlac('hra'); },
+    konec: function () {
+      if (zHistorie || vrstvy[pozice].typ !== 'hra') return;
+      var v = { id: dalsiId++, typ: 'konec', otevri: null };
+      vrstvy[pozice] = v;
+      try { history.replaceState(uloz(v), '', location.href); } catch (e) {}
+    },
+    panelOtevren: function (typ, otevri) { if (!zHistorie) tlac(typ, otevri); },
+    panelZavren: function (typ) {
+      if (zHistorie) return;
+      // Panel už je vnitřně zavřený; odstranit jeho záznam, popstate
+      // pak jen sesynchronizuje vrstvy (zavření je idempotentní).
+      if (vrstvy[pozice].typ === typ && pozice > 0) history.back();
+    }
+  };
+})();
 </script>
 </body>
 </html>
